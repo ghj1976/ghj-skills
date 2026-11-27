@@ -46,10 +46,26 @@ beat 元组（后几项可省）：
 beat 里直接写衍生文件名（如 `file-xxx_crop.png`）。
 """
 
-# 先定主题句和三个支撑问题，再写 SCENES（见 SKILL.md 阶段 1）。
-# 主题句 = 观众看完要记住的那句话；ROADMAP = 主题句拆出的三个追问。
+# 顺序：突破点（THESIS）→ 结构卡（STRUCTURE）→ 才写 SCENES。见 SKILL.md 阶段 0.9 / 阶段 1。
+# 结构卡的作用：口播里报了几件事，就必须真的有几章，而且一章只回答一个问题。
 THESIS = "观众看完要记住的那句话"
-ROADMAP = ["这是什么钱", "谁在付", "它什么时候会停"]
+
+# STRUCTURE：机器读的结构卡（人读版本写 out/结构卡.md），check_structure.py 按它检查。
+#   promise    口播里对观众的原话（"只看三件事"）；不报条数就写 None
+#   promise_n  报了几件；None = 不检查条数（素材不是三问时，别硬凑）
+#   chapters   每章一行：q = 这一章只回答的那个问句（≤18 字）；part = 第几件（开场/收尾填 0）；
+#              handoff = 交给下一章的那句话（末章填 None）
+STRUCTURE = {
+    "promise": None,
+    "promise_n": None,
+    "chapters": [
+        {"scene": 0, "part": 0, "q": "开场只回答什么？", "handoff": "交给下一章的那句"},
+        {"scene": 1, "part": 1, "q": "这一章只回答什么？", "handoff": None},
+    ],
+}
+# 报数写法的例子（只有素材天然是三问时才用）：
+#   STRUCTURE = {"promise": "只看三件事", "promise_n": 3,
+#                "chapters": [{...part:1...}, {...part:2...}, {...part:3...}]}
 
 IMG = {
     "cover": "file-20260101000000000.png",   # 文章同目录下的本地图片
