@@ -178,6 +178,37 @@ def bg_for(img):
     return _BG[img]
 
 
+def bg_for_card(img):
+    """卡片/整图版式的底：只做轻度压暗，四周仍是"这张照片"。
+
+    原来所有版式都走 bg_for()（alpha 150–215），四周等于黑底，观众看到的永远是
+    "黑底 + 一小块图 + 两行字"——就是"全是文字"的根源。这里把压暗降到 85–150，
+    再用上下渐变 scrim 单独保护大字区（0–620）和字幕区（1150+），
+    画面读起来是一帧照片，而不是一张幻灯片。
+    """
+    key = ("card", img)
+    if key in _BG:
+        return _BG[key]
+    src = Image.open(asset_path(img)).convert("RGB")
+    sw, sh = src.size
+    scale = max(W / sw, H / sh)
+    big = src.resize((int(sw * scale) + 1, int(sh * scale) + 1), Image.LANCZOS)
+    x0 = (big.width - W) // 2
+    y0 = (big.height - H) // 2
+    crop = big.crop((x0, y0, x0 + W, y0 + H)).filter(ImageFilter.GaussianBlur(22))
+    mean = float(np.asarray(crop.resize((90, 160), Image.BILINEAR), dtype=np.float32).mean())
+    alpha = int(min(155, max(80, 80 + (mean - 55) * 0.95)))
+    base = Image.alpha_composite(crop.convert("RGBA"),
+                                 Image.new("RGBA", (W, H), (4, 6, 10, alpha))).convert("RGB")
+    ys = np.arange(H, dtype=np.float32)
+    g = (100 * np.clip((640 - ys) / 640.0, 0, 1) ** 1.1
+         + 80 * np.clip((ys - 1180) / (H - 1180.0), 0, 1) ** 1.2)
+    mask = Image.fromarray(np.clip(g, 0, 255).astype(np.uint8)[:, None].repeat(W, axis=1), "L")
+    out = Image.composite(Image.new("RGB", (W, H), (5, 5, 7)), base, mask)
+    _BG[key] = out
+    return out
+
+
 _BG_MEAN = {}
 
 
@@ -187,7 +218,8 @@ _BG_DARK = {}
 def bg_for_dark(img):
     """结构版式/data 卡的压暗底：按图缓存，避免每帧整幅 blend。"""
     if img not in _BG_DARK:
-        _BG_DARK[img] = Image.blend(bg_for(img), Image.new("RGB", (W, H), (4, 6, 10)), 0.38)
+        # 0.38 → 0.30：压得太狠时 data 卡等于纯色底，观众又会觉得"这是 PPT"
+        _BG_DARK[img] = Image.blend(bg_for(img), Image.new("RGB", (W, H), (4, 6, 10)), 0.30)
     return _BG_DARK[img]
 
 
@@ -1136,7 +1168,7 @@ def draw_diptych(frame, b, lt):
     return frame
 
 
-def poster_card(frame, b, lt, y=540, h=800):
+def poster_card(frame, b, lt, prog=0.0, y=540, h=800):
     """竖构图插画（原图左右大片空白）：卡片按插画比例收窄，让图铺满卡片。
 
     宽卡片 contain 一张 0.73 比例的竖图，两侧会剩几百像素的空，观众看到的是
@@ -1145,7 +1177,13 @@ def poster_card(frame, b, lt, y=540, h=800):
     """
     src = fg_for(b["img"])
     nw = max(1, int(round(src.width * h / src.height)))
-    art = src.resize((nw, h), Image.LANCZOS)
+    # 竖卡也让它自己在动：先按 1.12 倍画好，再每帧裁一个推近的视口
+    aw, ah = int(nw * 1.12), int(h * 1.12)
+    art = src.resize((aw, ah), Image.LANCZOS)
+    z = 1.0 + 0.12 * prog
+    vw, vh = aw / z, ah / z
+    box = motion_box(aw, ah, vw, vh, prog, "push")
+    art = art.crop(box).resize((nw, h), Image.BILINEAR)
     x = (W - nw) // 2
     pad = 26
     mask = Image.new("L", (nw + pad * 2, h + pad * 2), 0)
@@ -1193,13 +1231,68 @@ def card_image(b, y, h):
     return card
 
 
-def image_card(frame, b, lt, y=540, h=608, zoom_max=0.10, duration=None):
-    """整图按比例放进卡片：不裁切、不拉变形，保留图片自带说明文字。
+MOTION_MODES = ("push", "pan_l", "push", "pan_r", "pull", "pan_up")
+_CARD_BIG = {}
 
-    16:9 素材正好铺满；竖图/方图按 contain 摆中间，空白处用同一张图放大压暗填底。
-    运动交给整帧 slow_zoom + 光扫，避免把图上文字切掉。
+
+def beat_motion(b):
+    """按 beat id 稳定地挑一种机位运动：推近 / 拉远 / 左右横移 / 上摇。
+
+    原来所有镜头都是同一个 3.5% 推近，观众 30 秒就看出"这是静止图"；
+    换成六种运动轮换后，同样 13 张图看起来像 13 个机位。
     """
-    frame.paste(card_image(b, y, h), (0, y))
+    key = b.get("id") or ""
+    return MOTION_MODES[sum((i + 1) * ord(c) for i, c in enumerate(key)) % len(MOTION_MODES)]
+
+
+def card_composite_big(b, y, h, gap=1.22):
+    """卡片内容先按 1.22 倍画好（填底 + 清晰图），之后每帧只做 crop+resize。"""
+    key = ("big", b["img"], y, h)
+    if key not in _CARD_BIG:
+        base = card_image(b, y, h)
+        _CARD_BIG[key] = base.resize((int(W * gap), int(h * gap)), Image.LANCZOS)
+    return _CARD_BIG[key]
+
+
+def motion_box(bw, bh, vw, vh, prog, mode):
+    """在 bw×bh 的底图上取一个 vw×vh、随 prog 运动的视口（返回整数 box）。"""
+    if vw > bw:
+        vw = bw
+    if vh > bh:
+        vh = bh
+    cx, cy = bw / 2.0, bh / 2.0
+    if mode == "pan_l":
+        cx = bw / 2.0 + (0.5 - prog) * (bw - vw) * 0.55
+    elif mode == "pan_r":
+        cx = bw / 2.0 + (prog - 0.5) * (bw - vw) * 0.55
+    elif mode == "pan_up":
+        cy = bh / 2.0 + (0.5 - prog) * (bh - vh) * 0.55
+    x0 = min(max(0.0, cx - vw / 2.0), bw - vw)
+    y0 = min(max(0.0, cy - vh / 2.0), bh - vh)
+    return (int(round(x0)), int(round(y0)),
+            int(round(x0 + vw)), int(round(y0 + vh)))
+
+
+def image_card(frame, b, lt, prog=0.0, y=540, h=608, zoom_max=0.10, duration=None):
+    """整图按比例放进卡片，并且**卡片内部的画面自己在动**。
+
+    contain 摆放（不裁、不拉变形、保留图上的说明文字）；外面这层底图是 1.22 倍，
+    每帧从这里裁一个会推近/横移的视口，所以一张静态插画看起来像一段推轨镜头。
+    """
+    src = card_composite_big(b, y, h)
+    bw, bh = src.size
+    mode = beat_motion(b)
+    if mode == "push":
+        z = 1.0 + 0.13 * prog
+    elif mode == "pull":
+        z = 1.13 - 0.13 * prog
+    elif mode == "pan_up":
+        z = 1.13
+    else:                       # pan_l / pan_r
+        z = 1.10
+    vw, vh = bw / z, (h * 1.22) / z
+    box = motion_box(bw, bh, vw, vh, prog, mode)
+    frame.paste(src.crop(box).resize((W, h), Image.BILINEAR), (0, y))
     d = ImageDraw.Draw(frame)
     d.rectangle([0, y, W, y + 3], fill=accent(b))
     return frame
@@ -1267,6 +1360,7 @@ def slow_zoom(frame, prog, amt=0.045):
 
 def beat_frame(b, lt, t, vis_dur=None):
     img = b.get("img")
+    prog = (t - b["start"]) / max(0.9, b["end"] - b["start"])
     # poster/cover 不要整屏模糊底。结构版式（chat/layers/…）优先用**片段**当模糊动态底；
     # 没有片段（整片只有文章插画）时才退到 beat 的配图，再压暗 0.38——否则一条片子里
     # 十几张图表全是纯色渐变，就是观众说的“像 PPT 轮播”。
@@ -1286,7 +1380,9 @@ def beat_frame(b, lt, t, vis_dur=None):
     elif bg_clip:
         frame = clip_bg_fill(b, lt)
     elif bg_img:
-        if b["layout"] in STAGE_LAYOUTS or b["layout"] == "data":
+        if b["layout"] in ("card", "hook", "full"):
+            frame = bg_for_card(bg_img).copy()
+        elif b["layout"] in STAGE_LAYOUTS or b["layout"] == "data":
             # data 卡也用这一镜的配图做模糊底（压暗 0.38）：整片只有文章插画时，
             # 纯色渐变的大数字卡会显得空；垫图后仍是“数字唱主角”，但画面不空。
             # 图表面板是半透明/不透明的，底下这张图只是“运动感”；压暗到 0.38 之后
@@ -1302,14 +1398,14 @@ def beat_frame(b, lt, t, vis_dur=None):
     elif b["layout"] == "cover" and img:
         cover_card(frame, b, lt)
     elif b["layout"] == "poster" and img:
-        poster_card(frame, b, lt)
+        poster_card(frame, b, lt, prog=prog)
     elif bg_clip or win_clip:
         pass                      # 整屏底 / 满幅窗口已经在上面画过，不再放卡片
     elif has_clip:
         clip_card(frame, b, lt, y=540 if b["layout"] != "full" else 470,
                   h=608 if b["layout"] != "full" else 760)
     elif b["layout"] in ("card", "hook", "full") and img:
-        image_card(frame, b, lt, y=540 if b["layout"] != "full" else 470,
+        image_card(frame, b, lt, prog=prog, y=540 if b["layout"] != "full" else 470,
                    h=608 if b["layout"] != "full" else 760,
                    duration=vis_dur)
     if b["layout"] == "text" and not (bg_clip or win_clip):
@@ -1330,7 +1426,6 @@ def beat_frame(b, lt, t, vis_dur=None):
         draw_diptych(frame, b, lt)
     # 每个镜头单独做一次线性推近 + 光扫：按 beat 计时，切镜头时重置
     # （按场景计时会摊到 20–30 秒上，每帧只动 0.0001，看起来就是静止画面）
-    prog = (t - b["start"]) / max(0.9, b["end"] - b["start"])
     if not has_clip:
         # 静帧/文字/数据卡的移动靠整帧线性推近；片段镜头自己就在动，不再裁边。
         # 结构版式的推近要更轻：推太狠会把卡片边缘和最右一列数字挤出安全区。
