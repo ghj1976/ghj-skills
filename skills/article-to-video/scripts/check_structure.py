@@ -23,6 +23,12 @@
 
 `part` = 对应承诺里的第几件；开场/收尾填 0（不计入承诺数）。
 
+v14 补的第四项：**路线图的分组必须装得下每一章**。
+    片子不报条数时（promise_n=None），上面三项全放过，但口播仍可能说「就两层」——
+    观众拿它当目录。真实一次返工：两层里装不下「坑是谁抠的」「算不算浪费」两章，
+    评语是「就两层，后面讲了好多，关联不大」。现在要求：口播说了分组（两个身份/就两层）
+    就必须有 STRUCTURE['groups']，每章写 group，且 groups[].ops 的字面 = 该组章节的 label。
+
 用法：
   python check_structure.py                  # 读 script_data.STRUCTURE 与 SCENES
   python check_structure.py --max-chapter 40 --max-beats 8
@@ -55,6 +61,86 @@ def spoken_promises(beats):
             n = NUM[m.group(1)]
             hits.append((b["id"], phrase, n))
     return hits
+
+
+# 口播里宣布「分组」的说法：两个身份 / 就两层 / 三条线…… 它比「三件事」更隐蔽——
+# 不报条数，所以 PROMISE_RE 查不到，而观众照样会拿它当目录。
+# 注意：故意不收「问题 / 真相 / 账」——那几个词已经被 PROMISE_RE 当“条数”管了
+# （“只回答两个问题”= 两章，报数就够了，不该再逼人写 groups，否则是假报错）。
+GROUP_RE = re.compile(
+    r"[两二三四五2-5]\s*(?:个|层|条|块)?\s*(?:身份|层次|线|部分|群体|角度)"
+    r"|(?:就)?[两二三]\s*层(?=[，。；：、！？\s]|$)")
+
+
+def spoken_groups(beats):
+    return [(b["id"], m.group(0).strip()) for b in beats
+            for m in GROUP_RE.finditer(b["text"])]
+
+
+def check_groups(struct, chs, beats, fails, warns):
+    """路线图（分组）与章节必须字面对齐。
+
+    为什么单查这一项：真实一次返工，口播说「就两层 —— 一笔账 / 最后喂了谁」，
+    正文五章里「坑是谁抠的」「算不算浪费」两章既不属于第一层也不属于第二层，
+    观众的反馈是「就两层，后面讲了好多，关联不大，还是结构没理清楚」。
+    条数没报（promise_n=None），所以旧检查全放过；问题不在条数，在**分组装不下章节**。
+
+    判据：
+      1. 口播宣布了分组（两个身份/就两层）→ STRUCTURE 必须有 groups；
+      2. 每个 part>0 的章必须写 group，且 group 必须是声明过的分组名
+         （写不出来 = 这一章是悬空支线）；
+      3. 分组里声明的 ops（路线图上的字面环节）必须与该组章节的 label 顺序完全一致
+         （路线图写「采购·分餐·食客」，正文章名就得是这三个词，观众才对得上）。
+    """
+    hits = spoken_groups(beats)
+    groups = struct.get("groups") or []
+
+    for bid, phrase in hits:
+        print(f"  口播宣布分组：{bid} 「{phrase}」")
+    if hits:
+        print()
+
+    if hits and not groups:
+        fails.append("口播说了分组（" + "、".join(p for _, p in hits) + "），但结构卡没有 groups："
+                     "把「每个身份/每层分别装哪几章」写成 STRUCTURE['groups']，"
+                     "否则观众拿这两层当目录，正文却对不上号")
+        return
+    if not groups:
+        return
+
+    names = [g.get("name") for g in groups]
+    for i, c in enumerate(chs):
+        if not c.get("part"):
+            continue
+        label = c.get("label") or f"scene {i}"
+        g = c.get("group")
+        if not g:
+            fails.append(f"scene {i}（{label}）没写 group：它属于哪个身份/哪一层？"
+                         f"填不出来就说明这一章是悬空支线，砍掉或并进相邻章")
+        elif g not in names:
+            fails.append(f"scene {i}（{label}）的 group「{g}」不在 groups {names} 里")
+
+    for g in groups:
+        ops = list(g.get("ops") or [])
+        got = [c.get("label") for c in chs
+               if c.get("group") == g.get("name") and c.get("part")]
+        if ops and ops != got:
+            fails.append(f"分组「{g.get('name')}」路线图写的是 {ops}，正文的章是 {got}："
+                         f"字面对不上，观众串不起来（路线图上的每个词都该是一章，反之亦然）")
+        if ops and not got:
+            warns.append(f"分组「{g.get('name')}」声明了 ops 但没有任何章落在它下面")
+
+    labels = [c.get("label") for c in chs if c.get("part")]
+    dup = sorted({x for x in labels if labels.count(x) > 1})
+    if dup:
+        fails.append(f"章名重复：{dup}——观众靠章名定位，重复一次就丢一次锚点")
+
+    for g in groups:
+        got = [c.get("label") for c in chs
+               if c.get("group") == g.get("name") and c.get("part")]
+        who = f"（{g.get('who')}）" if g.get("who") else ""
+        print(f"  分组 {g.get('name')}{who}: " + (" → ".join(got) if got else "（无章节）"))
+    print()
 
 
 def chapter_secs(scenes, tl):
@@ -167,6 +253,9 @@ def main():
               f"{(handoff or '')[:24]}{flag}")
 
     print()
+    # 4) 路线图（分组）与章节字面对齐——「就两层 / 后面讲了好多」就是这一项漏掉的
+    check_groups(struct, chs, beats, fails, warns)
+
     for w in warns:
         print(f"[warn] {w}")
     for f in fails:

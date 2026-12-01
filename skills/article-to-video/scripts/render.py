@@ -362,7 +362,8 @@ def draw_big(frame, b, lt):
     f, size = fit_text_in_box(big, start, base, lim)
     y = base + int(10 * (1 - ease_out(lt / 0.28)))
     d.text((63, y + 4), big, font=f, fill=(0, 0, 0), stroke_width=5, stroke_fill=(0, 0, 0))
-    d.text((60, y), big, font=f, fill=ac)
+    # 亮背景（彩灯/雪地/白墙）上橙字会糊成一团：给主字补一圈细描边
+    d.text((60, y), big, font=f, fill=ac, stroke_width=3, stroke_fill=(6, 9, 14))
     # underline sweep, placed below the real glyph bbox
     bbox = d.textbbox((60, y), big, font=f)
     ly = bbox[3] + 16
@@ -688,6 +689,10 @@ def draw_flow(frame, b, lt):
     avail = STAGE_BOT - top
     rh = min(124, int((avail - 8 * (n - 1)) / n))
     gap = max(4, int((avail - rh * n) / max(1, n - 1))) if n > 1 else 0
+    # 只有 2 步时 gap 会被算成 396px：两行字一上一下隔着半个屏，像两段不相干的话。
+    # 收住上限，并把整块在舞台区里居中。
+    gap = min(gap, 88)
+    top += max(0, (avail - (rh * n + gap * (n - 1))) // 2)
     for i, s in enumerate(steps):
         y = top + i * (rh + gap)
         a = clamp01((lt - i * 0.14) / 0.28)
@@ -939,7 +944,9 @@ def draw_quote(frame, b, lt):
     text = ex.get("text") or b.get("big") or ""
     # 引语是整段话，不能按“单行塞进 860px”去缩字号（会缩到 44px 还把句号甩到下一行）。
     # 按最多 3 行反推字号，并保证最后一行不是孤零零的标点。
-    size = 54 if has_win(b) else 72
+    # 72px 在 1080 宽的竖屏里只有 6 字宽，读起来像「注释」不像「金句」；
+    # 抬到 88px（3 行内放不下会自动回落），与 200px 的卡片大字之间有个明确的档位差。
+    size = 54 if has_win(b) else 88
     while size > 40:
         f = font(size)
         lines = wrap_cjk(text, f, 860)
@@ -988,13 +995,28 @@ STAGE_DRAW = {
 }
 
 
-def cover_card(frame, b, lt):
-    """竖幅照片整屏铺满（cover），上下渐变 scrim 给大字和字幕让位。
+def clip_frame_image(b, lt):
+    """按 beat 时长线性取一帧片段（和 clip_card / clip_phone_card 同一套取帧规则）。"""
+    cid = b["clip"]
+    meta = clip_meta(cid)
+    n = int(meta["frames"])
+    dur = max(0.2, float(b.get("duration") or 1.0))
+    idx = int(min(n - 1, max(0.0, lt / dur) * n)) + 1
+    return Image.open(CLIPS / cid / f"f_{idx:04d}.jpg").convert("RGB")
 
-    近 9:16 的照片放进 16:9 卡片会在两侧留几百像素空；整屏 cover 只裁掉几个百分点。
+
+def cover_card(frame, b, lt):
+    """竖幅照片/竖屏片段整屏铺满（cover），上下渐变 scrim 给大字和字幕让位。
+
+    近 9:16 的素材放进 16:9 卡片会在两侧留几百像素空；整屏 cover 只裁掉几个百分点。
+    带 `clip` 时逐帧取片段帧（9:16 现场视频），此时画面自己在动，不再套整帧推近。
     """
-    src = fg_for(b["img"])
-    img = ImageOps.fit(src, (W, H), method=Image.LANCZOS)
+    if b.get("clip") and (CLIPS / b["clip"] / "meta.json").exists():
+        src = clip_frame_image(b, lt)
+        img = src if src.size == (W, H) else ImageOps.fit(src, (W, H), method=Image.LANCZOS)
+    else:
+        src = fg_for(b["img"])
+        img = ImageOps.fit(src, (W, H), method=Image.LANCZOS)
     arr = np.asarray(img.resize((90, 160), Image.BILINEAR), dtype=np.float32)
     mean = float(arr.mean())
     base = int(min(120, max(45, 30 + (mean - 60) * 0.55)))
@@ -1383,22 +1405,22 @@ def beat_frame(b, lt, t, vis_dur=None):
         if b["layout"] in ("card", "hook", "full"):
             frame = bg_for_card(bg_img).copy()
         elif b["layout"] in STAGE_LAYOUTS or b["layout"] == "data":
-            # data 卡也用这一镜的配图做模糊底（压暗 0.38）：整片只有文章插画时，
-            # 纯色渐变的大数字卡会显得空；垫图后仍是“数字唱主角”，但画面不空。
-            # 图表面板是半透明/不透明的，底下这张图只是“运动感”；压暗到 0.38 之后
-            # 面板与照片不抢字，纯色底也就只剩 data 卡了。
-            # 压暗结果按图缓存：原来每帧 blend 一次 1080×1920（约 15ms）。
-            frame = bg_for_dark(bg_img).copy()
+            # 面板也垫「这张照片」，而不是压成黑底：bg_for_dark 走的是 bg_for()（alpha
+            # 150–215），实测一条片子里 8 个面板全成了黑底 + 一行字，观感就是幻灯片。
+            # bg_for_card()（alpha 80–155 + 上下 scrim）能让面板浮在照片上，
+            # 数字/引语都带黑描边，读得清。压暗结果按图缓存，不每帧重算。
+            frame = bg_for_card(bg_img).copy()
         else:
             frame = bg_for(bg_img).copy()
     else:
         frame = BG.copy()
     if b["layout"] == "phone" and has_clip:
         clip_phone_card(frame, b, lt)
-    elif b["layout"] == "cover" and img:
+    elif b["layout"] == "cover" and (img or has_clip):
         cover_card(frame, b, lt)
     elif b["layout"] == "poster" and img:
-        poster_card(frame, b, lt, prog=prog)
+        # y=500/h=760：原来的 540+800 会伸到 1340，正好贴住 1255 起的字幕区
+        poster_card(frame, b, lt, prog=prog, y=500, h=760)
     elif bg_clip or win_clip:
         pass                      # 整屏底 / 满幅窗口已经在上面画过，不再放卡片
     elif has_clip:

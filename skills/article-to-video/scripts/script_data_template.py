@@ -58,19 +58,37 @@ THESIS = "观众看完要记住的那句话"
 # STRUCTURE：机器读的结构卡（人读版本写 out/结构卡.md），check_structure.py 按它检查。
 #   promise    口播里对观众的原话（"只看三件事"）；不报条数就写 None
 #   promise_n  报了几件；None = 不检查条数（素材不是三问时，别硬凑）
-#   chapters   每章一行：q = 这一章只回答的那个问句（≤18 字）；part = 第几件（开场/收尾填 0）；
+#   groups     路线图上的「大分组」：口播说「两个身份 / 就两层 / 三条线」时**必须写**。
+#              name = 分组名（画面上的词）；who = 谁在用；ops = 这一组按顺序有哪几个环节，
+#              **ops 的字面必须等于该组章节的 label**——观众靠这两个词把画面和叙述对上。
+#   chapters   每章一行：label = 章名（左上角显示、必须出现在 ops 里）；group = 属于哪个分组；
+#              q = 这一章只回答的那个问句（≤18 字）；part = 第几件（开场/收尾填 0）；
 #              handoff = 交给下一章的那句话（末章填 None）
+#
+# 为什么卡这么死：有条片子口播说「就两层 —— 一笔账 / 最后喂了谁」，正文五章里有两章
+# 既不属于第一层也不属于第二层，观众的反馈是「就两层，后面讲了好多，关联不大」。
+# 条数没报，旧检查全放过；问题不是条数，是**分组装不下章节**。所以要求每章都能写进
+# 某个分组的某个环节——写不进去的那一章，就是支线，砍掉或压成一句话。
 STRUCTURE = {
     "promise": None,
     "promise_n": None,
+    "groups": [
+        {"name": "甲组", "who": "谁在用", "ops": ["环节一", "环节二"]},
+    ],
     "chapters": [
-        {"scene": 0, "part": 0, "q": "开场只回答什么？", "handoff": "交给下一章的那句"},
-        {"scene": 1, "part": 1, "q": "这一章只回答什么？", "handoff": None},
+        {"scene": 0, "part": 0, "label": "开场", "group": None,
+         "q": "开场只回答什么？", "handoff": "交给下一章的那句"},
+        {"scene": 1, "part": 1, "label": "环节一", "group": "甲组",
+         "q": "这一章只回答什么？", "handoff": "交给下一章的那句"},
+        {"scene": 2, "part": 2, "label": "环节二", "group": "甲组",
+         "q": "这一章只回答什么？", "handoff": None},
     ],
 }
 # 报数写法的例子（只有素材天然是三问时才用）：
 #   STRUCTURE = {"promise": "只看三件事", "promise_n": 3,
 #                "chapters": [{...part:1...}, {...part:2...}, {...part:3...}]}
+# 只用「层」不用「身份」时同理：{"groups": [{"name": "第一层", ...}, {"name": "第二层", ...}]}，
+# 每章写 group。
 
 IMG = {
     "cover": "file-20260101000000000.png",   # 文章同目录下的本地图片
@@ -80,6 +98,14 @@ IMG = {
 # 可选：参考视频（相对本目录）。文章没有配图、或想加真实运动镜头时用。
 # 选片段前先跑 `python video_sheet.py --video ../03/01.mp4` 看镜头区间。
 VIDEO_SRC = "../03/01.mp4"
+
+# 极短原片（十几秒的新闻素材）用 make_short_clips.py / make_hook_clip.py：
+#   CLIP_SIZE  每个片段输出的帧尺寸（phone 卡就是卡片尺寸，如 (1080, 824)）
+#   CLIP_CROP  可选：先裁再放，"w:h:x:y"
+#   HOOK_BEATS 这些 beat 走三段式（make_hook_clip.py 出帧），make_short_clips 会跳过
+CLIP_SIZE = {}
+CLIP_CROP = {}
+HOOK_BEATS = ()
 
 # beat_id -> 源片上的 (起点, 终点)，单位秒；不要跨剪辑点，也不要配原片人声。
 CLIP_SRC = {

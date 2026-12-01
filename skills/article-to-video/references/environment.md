@@ -73,6 +73,16 @@ Pillow 可以直接加载带空格的 `.otf` 路径。不要依赖 fontconfig。
 - **从 WSL 调 Windows Python 时，环境变量不会自动透传**（Win32 进程默认只拿 `WSLENV` 白名单）。
   `VIDEO_OUT=xxx.mp4 python.exe render.py` 实测被忽略，成片写进了默认文件名。改脚本默认值，
   或把变量写进 `WSLENV`。
+- **但 `WSLENV` 里只能放纯文本变量。** 把路径变量也登记进去会被 WSL 做路径转换：
+  `VOX_MODEL=C:/Users/x/.cache/...` 到了 Windows python 里变成 `C;\\wsl.localhost\Ubuntu\...`，
+  VoxCPM 直接抛 `HFValidationError: Repo id must use alphanumeric chars`。
+  只登记 `VIDEO_*`；`VOX_MODEL` / `ASSET_DIR` 用脚本默认值或绝对路径写死。
+- **`run_env.sh` 必须是 LF。** 用 Windows 编辑器保存成 CRLF 之后，`export VIDEO_OUT="xxx.mp4"` 的
+  值末尾会多一个 `\r`：ffmpeg 收到非法文件名，`render.py parallel` 在 concat 阶段报
+  `CalledProcessError`（退出码 4294967274），日志里只看到一行 traceback，很容易以为是编码器问题。
+  修法：`sed -i 's/\r$//' run_env.sh`，`file run_env.sh` 确认没有 `CRLF`。
+- **用 `io.open(path, "w")` 批量改 skill 文件会把整份文件转成 CRLF**（Windows 上 `\n` 被翻译）。
+  改完先 `git diff --stat` 看一眼：如果显示"整份文件都改了"，`sed -i 's/\r$//'` 再提交。
 - **WSL 里调 Windows ffmpeg，输出路径必须是 Windows 路径**：`ffmpeg ... "$(wslpath -w out/x.mp4)"`，
   否则报 `Could not open file`。用 Windows Python 跑脚本时则直接用 `D:\...` 或相对路径。
 - `.agents/skills/...` 在 Windows 侧可能是 WSL 符号链接，Windows Python 读不到（`WinError 1920`）；

@@ -99,7 +99,11 @@ def main():
         vf = ""
         if cid in clip_crop:
             vf += f"crop={clip_crop[cid]},"
-        vf += f"scale={w}:{h}:flags=lanczos,unsharp=5:5:0.45:5:5:0"
+        # 保住构图：先按目标画幅「填满」再居中裁，绝不用 scale=w:h 硬拉伸
+        # （竖屏 720×1120 直接 scale 到 1080×1920 会把画面压扁 14%，
+        #   第一版预览里整棵树被压窄，肉眼一眼就能看出来）
+        vf += (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+               f"crop={w}:{h},unsharp=5:5:0.45:5:5:0")
         d = OUT / cid
         d.mkdir(parents=True, exist_ok=True)
         for old in d.glob("f_*.jpg"):

@@ -20,7 +20,7 @@ AUD = BASE / "audio"
 OUT = BASE / "out"
 OUT.mkdir(exist_ok=True)
 SR = 48000
-LEAD = 1.0          # 开头留白
+LEAD = 0.35         # 开头留白（视频号第一秒就是生死线：1.0 时第一句要 1.08s 才开口）
 CHUNK_GAP = 0.45    # 长段之间的空白：trim 两端各留 0.08s pad，0.65 实测成 0.68–0.78s，
                     # 会被 check_audio 的“最长停顿 ≤0.65s”判 FAIL；0.45 落到约 0.58s
 TAIL = 2.2          # 结尾卡停留
@@ -206,7 +206,14 @@ def main():
         cut = scenes[i]["start"] + 0.25
         scenes[i - 1]["end"] = round(cut, 4)
         scenes[i]["start"] = round(cut, 4)
-    scenes[-1]["end"] = round(total, 4)
+    # 末章只算到「旁白结束」：`total = speech_end + TAIL`，TAIL 那 2.2 秒已经在放结尾卡了。
+    # 把 TAIL 算给最后一个 beat 的后果是末章显示 41s，`check_structure` 判「一章塞了两件事」
+    # （实测 39s 的末章被顶到 41s，直接 FAIL）；顺带让收尾那段片段从 0.56× 回到 0.77×，
+    # 不再像慢漂。
+    scenes[-1]["end"] = round(t, 4)
+    if beats:
+        beats[-1]["end"] = round(t, 4)
+        beats[-1]["duration"] = round(beats[-1]["end"] - beats[-1]["start"], 4)
 
     tl = {"sr": SR, "duration": round(total, 4), "speech_end": round(t, 4),
           "beats": beats, "scenes": scenes}
