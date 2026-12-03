@@ -142,6 +142,17 @@ def check_groups(struct, chs, beats, fails, warns):
         print(f"  分组 {g.get('name')}{who}: " + (" → ".join(got) if got else "（无章节）"))
     print()
 
+    # v16：单组吃得太满。一组 ≥3 章且过半时，观众会拿它跟"报了几件事"对比——
+    # 实测「名片三行字」的第三行独吞 4 章 / 51% 时长，评语是「后面很多内容跟这个对不上」。
+    # 这一条只 WARN：v14 的「食堂五环节」就是被接受的，前提是路线图那一拍说清了"为什么这边多"。
+    total = len([c for c in chs if c.get("part")])
+    for g in groups:
+        got = [c for c in chs if c.get("group") == g.get("name") and c.get("part")]
+        if len(got) >= 3 and total and len(got) > total * 0.5:
+            warns.append(f"分组「{g.get('name')}」占了 {len(got)}/{total} 章（过半）："
+                         f"确认路线图那一拍说清了「为什么这边多」（v16 规则 64），"
+                         f"否则观众会说「说三件事、后面讲了好多」")
+
 
 def chapter_secs(scenes, tl):
     """每章时长：优先用 timeline.json（配音之后），否则按字数估。"""
