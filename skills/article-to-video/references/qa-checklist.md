@@ -15,6 +15,21 @@ grep -o "c/s [0-9. ]*" <对齐日志>
 python -c "import script_data as d; bs=d.flatten(); print(sum(1 for b in bs if b['layout']=='data'), '/', len(bs))"
 ```
 
+## 交界处（最容易“突然换话题”的地方）
+
+自动：
+
+```bash
+python check_structure.py     # 交接句覆盖率：handoff 必须在本章末拍 / 下章首拍的口播里（≥60%）
+python check_cuts.py          # 切点：既要在静音后，也不能落在“句中词间停顿”上（晚半句）
+```
+
+人工（每章交界抽 3 处）：
+
+- 听交界前后各 1 句：上一章最后一句 → 下一章第一句，**能不能用“所以 / 而 / 也一样”连起来**；
+- 看交界处两帧：`+0.02s` 应是黑场（`SCENE_FADE`），`+0.3s` 应是正常画面；
+- 字幕：交界处的字幕必须**跟着声音换**，不能提前或晚 1 秒（晚半句看 `check_cuts` 的告警）。
+
 ## 自动检查
 
 ```bash

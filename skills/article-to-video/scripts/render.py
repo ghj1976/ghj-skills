@@ -47,6 +47,7 @@ TIMELINE = json.loads((OUT / "timeline.json").read_text(encoding="utf-8"))
 
 W, H = 1080, 1920
 FPS = 30
+SCENE_FADE = 0.22          # 场景首拍从黑场淡入的时长（章节呼吸，见 frame_at）
 FFMPEG = _ffmpeg()
 FONT_BOLD = os.environ.get("FONT_BOLD", r"C:\Windows\Fonts\Noto Sans SC Bold (TrueType).otf")
 FONT_MED = os.environ.get("FONT_MED", r"C:\Windows\Fonts\Noto Sans SC Medium (TrueType).otf")
@@ -1581,6 +1582,14 @@ def frame_at(t, total):
     frame = beat_frame(b, t - b["start"], t, vis)
     header(frame, scene_label_for(i))
     progress(frame, t, total)
+    # 章节切换：每个场景的第一拍从黑场淡入 0.22s（00_00 除外）。
+    # 观众反馈"中间有点跳跃、突然换话题"——口播加了交接句之后，
+    # 画面再用一次短黑场把"换章"标出来，硬切就不会被读成"跳帧"。
+    if b["id"].endswith("_00") and b["id"] != "00_00":
+        lt = t - b["start"]
+        if lt < SCENE_FADE:
+            k = max(0.0, min(1.0, lt / SCENE_FADE))
+            frame = Image.blend(Image.new("RGB", (W, H), (0, 0, 0)), frame, k)
     return frame
 
 

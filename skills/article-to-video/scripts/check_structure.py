@@ -77,6 +77,76 @@ def spoken_groups(beats):
             for m in GROUP_RE.finditer(b["text"])]
 
 
+# ---------------------------------------------------------------- v18：交接句必须念出来
+_PUNCT = re.compile(r"[^\u4e00-\u9fa5A-Za-z0-9%]+")
+
+
+def _norm(s):
+    return _PUNCT.sub("", s or "")
+
+
+def _lcs(a, b):
+    """最长公共子串长度（连续）。结构卡只有几十字，O(n*m) 够用。"""
+    if not a or not b:
+        return 0
+    best = 0
+    prev = [0] * (len(b) + 1)
+    for ca in a:
+        cur = [0] * (len(b) + 1)
+        for j, cb in enumerate(b, 1):
+            if ca == cb:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best
+
+
+def check_handoffs(chs, scenes, beats, fails, warns):
+    """交接句必须出现在口播里（v18）。
+
+    为什么单查：一条 8 章的片子，`check_structure` 全 PASS，观众却说
+    「好几处中间感觉有点跳跃，突然换话题」。STRUCTURE 每章都写了 handoff，
+    但没有一句进了 beat.text——章与章之间没有过渡，剪完就是硬跳。
+    判据：handoff 与「本章最后两拍 + 下一章头两拍」的最长公共子串覆盖率
+    ≥60% 才算“念出来了”；写不成口播原话（比如用「→」拼两段）的，直接判不合格。
+    """
+    by_scene = {}
+    for b in beats:
+        by_scene.setdefault(b["scene"], []).append(b["text"])
+    rows = []
+    for i in range(len(chs) - 1):
+        c = chs[i]
+        h = (c.get("handoff") or "").strip()
+        if not h:
+            continue
+        hn = _norm(h)
+        if len(hn) < 4:
+            warns.append(f"scene {i} 的 handoff「{h}」太短，查不出有没有念过")
+            continue
+        left = "".join(by_scene.get(i, [])[-2:])
+        right = "".join(by_scene.get(i + 1, [])[:2])
+        cl = _lcs(hn, _norm(left)) / len(hn)
+        cr = _lcs(hn, _norm(right)) / len(hn)
+        cov, where = (cl, "章末") if cl >= cr else (cr, "下一章章首")
+        rows.append((scenes[i]["label"], h, cov, where))
+        if cov < 0.6:
+            fails.append(
+                f"scene {i}（{scenes[i]['label']}）的 handoff「{h}」没在口播里（覆盖 {cov:.0%}）："
+                f"交接句必须写成一句能念的话，放进本章最后一拍或下一章第一拍的 text——"
+                f"只写在结构卡里，观众听不到，剪完就是“突然换话题”。"
+                f"（老项目：把 handoff 改成口播里那句原话即可，只改结构卡、不用重配音）")
+        elif "→" in h:
+            fails.append(
+                f"scene {i} 的 handoff 用了「→」拼接：「{h}」——handoff 要写成一句口播原话，"
+                f"半句在章末、半句在章首就分开写两条")
+    if rows:
+        print("交接句覆盖（必须能在本章末拍 / 下一章首拍的口播里听到）：")
+        for label, h, cov, where in rows:
+            print(f"  {label[:18]:<20}→ {h[:26]:<28} {cov:5.0%} {where}")
+        print()
+
+
 def check_groups(struct, chs, beats, fails, warns):
     """路线图（分组）与章节必须字面对齐。
 
@@ -264,7 +334,10 @@ def main():
               f"{(handoff or '')[:24]}{flag}")
 
     print()
-    # 4) 路线图（分组）与章节字面对齐——「就两层 / 后面讲了好多」就是这一项漏掉的
+    # 4) 交接句必须念出来（v18）——「中间跳跃、突然换话题」就是这一项漏掉的
+    check_handoffs(chs, scenes, beats, fails, warns)
+
+    # 5) 路线图（分组）与章节字面对齐——「就两层 / 后面讲了好多」就是这一项漏掉的
     check_groups(struct, chs, beats, fails, warns)
 
     for w in warns:

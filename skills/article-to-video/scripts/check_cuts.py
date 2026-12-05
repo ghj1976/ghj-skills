@@ -18,10 +18,18 @@
   4. `--fix` 把切点挪过去，写回 timeline.json / subtitles.srt / 解说稿.md（音频不动，
      之后要重渲一遍画面；约 3 分钟）。
 
+v18 补了第二种形态：**切点晚半句**。切点确实在静音之后，但它落在“句中词间停顿”上——
+一句话先说半句（0.4–1.0s）、停 0.1–0.2s、再说下半句，`snap_to_onsets` 会吸到第二个停顿。
+后果是字幕晚 0.9 秒、上一镜多停 1 秒（观众觉得“换了话题但画面还没换”）。
+判据：这一拍 cps > 6.8（明显快于 6.1 的平均），且切点前 1.4s 内存在一处 **≥0.20s 的句间停顿**
+（词间停顿一般 0.10–0.15s，靠时长区分），切点比它晚 ≥0.35s。`--fix` 把它挪到那次停顿的结束处
+（= 真正的句首）。落在“最后一次句间停顿”之后 0.35s 以内的切点是正常开口，不动。
+
 用法：
-  python check_cuts.py                 # 只体检
+  python check_cuts.py                 # 只体检（两种形态都查）
   python check_cuts.py --fix           # 修完写回 timeline/srt/解说稿
   python check_cuts.py --tol 2.0 --quiet -40 --target 6.0
+  python check_cuts.py --no-phrase     # 跳过“晚半句”检查
 退出码：0 = 全部切点都在静音后；1 = 有切点落在语音里（--fix 前）
 """
 import argparse
@@ -70,6 +78,24 @@ def silence_ends(db, win, quiet_db, min_len=0.10):
     return ends
 
 
+def silence_gaps(db, win, quiet_db, min_len=0.10):
+    """静音段 (start, end, dur)：句间停顿和词间停顿都在里面，后面按 dur 区分。"""
+    q = db < quiet_db
+    need = max(2, int(min_len / win))
+    gaps, i, n = [], 0, len(q)
+    while i < n:
+        if q[i]:
+            j = i
+            while j < n and q[j]:
+                j += 1
+            if j - i >= need:
+                gaps.append((i * win, j * win, (j - i) * win))
+            i = j
+        else:
+            i += 1
+    return gaps
+
+
 def level(db, win, t0, t1):
     a, b = int(t0 / win), int(t1 / win)
     a, b = max(0, a), min(len(db), b)
@@ -85,6 +111,9 @@ def main():
                     help="切点前 80ms 平均电平高于这个值就算“落在语音里”")
     ap.add_argument("--target", type=float, default=TARGET)
     ap.add_argument("--fix", action="store_true", help="把切点挪到最近的真正开口并写回")
+    ap.add_argument("--phrase-cps", type=float, default=6.8,
+                    help="这一拍 cps 高于它、且前面还有一次静音，才怀疑“晚半句”")
+    ap.add_argument("--no-phrase", action="store_true", help="跳过“晚半句”检查")
     a = ap.parse_args()
 
     tl = json.loads(Path(a.timeline).read_text(encoding="utf-8"))
@@ -118,7 +147,33 @@ def main():
         cp = len(b["text"]) / max(1e-6, b["end"] - t)
         bad.append((b["id"], t, pre, prev, b, best, cp))
 
-    if not bad:
+    # v18：切点晚半句——切点本身在静音里，但那是句中的一个词间停顿，
+    # 真正的句首在更早的一次静音结束处。
+    late = []
+    if not a.no_phrase:
+        gaps = silence_gaps(db, win, -45.0)
+        for i, b in enumerate(beats):
+            if i == 0:
+                continue
+            t = b["start"]
+            prev = beats[i - 1]
+            cp = len(b["text"]) / max(1e-6, b["end"] - t)
+            if cp <= a.phrase_cps:
+                continue
+            if any(x[1] == t for x in bad):       # 已经在“落在语音里”里报过
+                continue
+            # 只看“句间停顿”（≥0.20s，词间停顿一般 0.10–0.15s），取窗口内最后一段
+            long_gaps = [g for g in gaps if g[2] >= 0.20 and t - 1.4 <= g[1] <= t]
+            if not long_gaps:
+                continue
+            e = max(g[1] for g in long_gaps)
+            # 切点落在最后一次句间停顿之后 0.35s 以上 = 晚半句；
+            # 落在 0.35s 内说明它本来就是“停顿之后的开口”，不动。
+            if t - e < 0.35:
+                continue
+            late.append((b["id"], t, prev, b, e, cp, len(prev["text"]) / max(1e-6, e - prev["start"])))
+
+    if not bad and not late:
         print("RESULT: PASS —— 每个切点都落在静音之后的开口上")
         return 0
 
@@ -135,11 +190,26 @@ def main():
                     f"位移 {best - t:+.2f}s）")
         print(msg)
 
+    if late:
+        lag = min(x[1] - x[4] for x in late)
+        print(f"\n切点晚半句（落在句中词间停顿，字幕晚 {lag:.1f}s 以上）{len(late)} 个：")
+        for bid, t, prev, b, e, cp, pp in late:
+            print(f"  {bid}  {t:7.2f}s  这一拍 {cp:.1f} 字/秒（平均 6.1）")
+            print(f"        → 真正的句首在 {e:.2f}s（位移 {e - t:+.2f}s，上一拍 {pp:.1f} 字/秒）")
+
     if not a.fix:
         print("\nRESULT: FAIL —— 加 --fix 写回，或手工改 timeline.json")
         return 1
 
     moved = 0
+    for bid, t, prev, b, e, cp, pp in late:
+        prev["end"] = e
+        prev["duration"] = round(e - prev["start"], 4)
+        b["start"] = e
+        b["duration"] = round(b["end"] - e, 4)
+        moved += 1
+        print(f"  fixed(晚半句) {bid}: {t:.2f} → {e:.2f}")
+
     for bid, t, pre, prev, b, best, cp in bad:
         if best is None:
             continue
