@@ -120,6 +120,10 @@ def apply_tempo(path):
     """统一语速：原始长段另存 *_raw.wav，再 atempo（不变调）。"""
     raw = path.with_name(path.stem + "_raw.wav")
     if raw.exists():
+        # 静默 return 会留下「wav 是原速、raw 是旧稿」的错位（v20 实测踩过：
+        # 手抖把旧 take 拷进 raw，重录后的 wav 没减速，音色还是上一版）。
+        print(f"  WARN {raw.name} 已存在，跳过 atempo：只有确认它就是这一版才没事；"
+              f"重录时先把 {path.name} 和 {raw.name} 都删掉", flush=True)
         return
     path.replace(raw)
     subprocess.run([ffmpeg(), "-y", "-hide_banner", "-loglevel", "error",
@@ -131,7 +135,9 @@ def apply_tempo(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--part", type=int, default=0)
-    ap.add_argument("--of", type=int, default=2)
+    # 默认 1 = 一次跑全部段。旧默认是 2，配合 --part 0 只跑偶数段：
+    # 实测第一轮只出了 chunk_0 和 chunk_2，chunk_1 永远缺（v20 修）。
+    ap.add_argument("--of", type=int, default=1)
     a = ap.parse_args()
     if not Path(PROMPT).exists():
         raise SystemExit(

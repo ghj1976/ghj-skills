@@ -29,6 +29,16 @@ OUT = BASE / "out"
 TARGET = 5.9
 OK_LO, OK_HI = 4.7, 6.7
 
+# 含英文品牌名的拍，len(text) 会把每个字母都算成一"字"，
+# 「名单里是 Facebook、Netflix、Spotify、PayPal…」实测 8.4 字/秒（看着像切点错），
+# 其实是字符计数虚高。这种拍不许用 cps 判据去挪切点（v20）。
+ASCII_RUN = re.compile(r"[A-Za-z]{4,}")
+
+
+def cps_unreliable(text):
+    return bool(ASCII_RUN.search(text))
+
+
 DIGIT = {"0": "零", "1": "一", "2": "二", "3": "三", "4": "四",
          "5": "五", "6": "六", "7": "七", "8": "八", "9": "九"}
 
@@ -120,10 +130,13 @@ def main():
         return [se[j + len(want) - 1] + 0.10
                 for j in _match(want, len(want))]
 
-    changed = []
+    changed, skipped = [], []
     for i in range(1, n):
         prev, cur = beats[i - 1], beats[i]
         a_cps, b_cps = cps(i - 1), cps(i)
+        if cps_unreliable(prev["text"]) or cps_unreliable(cur["text"]):
+            skipped.append((cur["id"], round(a_cps, 1), round(b_cps, 1)))
+            continue
         if OK_LO <= a_cps <= OK_HI and OK_LO <= b_cps <= OK_HI:
             continue
         now = cur["start"]
@@ -148,9 +161,11 @@ def main():
                 prev["duration"] = round(prev["end"] - prev["start"], 4)
                 cur["duration"] = round(cur["end"] - cur["start"], 4)
 
+    for c in skipped:
+        print(f"{c[0]}: 跳过（含英文品牌名，cps {c[1]}/{c[2]} 不可信，按字符数虚高）")
     for c in changed:
         print(f"{c[0]}: {c[1]} -> {c[2]}s   cps {c[3]}/{c[4]}  (cost {c[5]})")
-    print(f"{'dry-run' if a.dry else 'applied'}: {len(changed)} 处")
+    print(f"{'dry-run' if a.dry else 'applied'}: {len(changed)} 处（跳过 {len(skipped)} 处）")
 
     if a.dry or not changed:
         return 0
