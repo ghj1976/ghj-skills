@@ -44,11 +44,26 @@ DIG = "零一二三四五六七八九"
 
 
 def num_cn(s):
-    """0–9999 的阿拉伯数字转中文读法；小数按“点”读。"""
+    """阿拉伯数字转中文读法；小数按“点”读。
+
+    v21：补 万 / 亿 两个量级。旧版只到 9999，写“12000 吨”直接把 n//1000=12 塞进
+    DIG 里 → IndexError（实测本轮 `align_asr2.py` 一启动就崩在 chunk 0 的 beat 上）。
+    两侧（原文、转写）都走同一个函数，所以只要转换一致，「一万二千」和「两千」
+    这种读法差异最多差一个字，不影响首字匹配。
+    """
     if "." in s:
         a, b = s.split(".", 1)
         return num_cn(a) + "点" + "".join(DIG[int(c)] for c in b)
     n = int(s)
+    if n == 0:
+        return DIG[0]
+    for base, name in ((10 ** 8, "亿"), (10 ** 4, "万")):
+        if n >= base:
+            hi, lo = divmod(n, base)
+            out = num_cn(str(hi)) + name
+            if lo:
+                out += ("零" if lo < base // 10 else "") + num_cn(str(lo))
+            return out
     if n < 10:
         return DIG[n]
     if n < 20:
