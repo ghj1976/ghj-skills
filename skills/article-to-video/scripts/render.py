@@ -694,6 +694,15 @@ def draw_flow(frame, b, lt):
     # 收住上限，并把整块在舞台区里居中。
     gap = min(gap, 88)
     top += max(0, (avail - (rh * n + gap * (n - 1))) // 2)
+    # 流程是直接画在模糊底上的：底图一亮（白墙、橙色插画），白字就糊成一片。
+    # 先铺一块半透明深色面板，再画步骤——对比度稳定在 4.5:1 以上。
+    py0 = top - 34
+    py1 = top + n * (rh + gap) + 46
+    panel = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(panel).rounded_rectangle(
+        [44, py0, 1036, py1], radius=30, fill=(9, 12, 18, 158),
+        outline=(64, 76, 96, 120), width=2)
+    frame.paste(Image.alpha_composite(frame.convert("RGBA"), panel).convert("RGB"))
     for i, s in enumerate(steps):
         y = top + i * (rh + gap)
         a = clamp01((lt - i * 0.14) / 0.28)
@@ -1414,6 +1423,11 @@ def beat_frame(b, lt, t, vis_dur=None):
     elif bg_img:
         if b["layout"] in ("card", "hook", "full"):
             frame = bg_for_card(bg_img).copy()
+        elif b["layout"] == "quote":
+            # quote 是「整块大字」，和 text 同一档：要有足够压暗才读得清。
+            # 白底/浅底插画上走 bg_for_card（alpha 80–155）时，白字只有 1.6:1，
+            # 实测「边界没有消失，只是沿着可验证性…」整段发灰，观众读不下去。
+            frame = bg_for(bg_img).copy()
         elif b["layout"] in STAGE_LAYOUTS or b["layout"] == "data":
             # 面板也垫「这张照片」，而不是压成黑底：bg_for_dark 走的是 bg_for()（alpha
             # 150–215），实测一条片子里 8 个面板全成了黑底 + 一行字，观感就是幻灯片。
