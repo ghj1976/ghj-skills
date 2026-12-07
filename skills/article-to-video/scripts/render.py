@@ -1172,7 +1172,16 @@ def draw_diptych(frame, b, lt):
         src = fg_for(c["img"])
         nw = max(1, int(round(src.width * h / src.height)))
         sides.append((src.resize((nw, h), Image.LANCZOS), nw, c))
-    total = sum(nw for _, nw, _ in sides) + ex.get("gap", 34)
+    gap = ex.get("gap", 34)
+    total = sum(nw for _, nw, _ in sides) + gap
+    # 两张偏宽的图并排会超出 1080：按比例缩到安全区，否则左右各被切掉一截，
+    # 连标签都跟着出画（实测 0.906 + 1.209 两张 → 1409px > 1080）。
+    if total > W - 120:
+        k = (W - 120 - gap) / max(1, sum(nw for _, nw, _ in sides))
+        h = max(1, int(round(h * k)))
+        sides = [(art.resize((max(1, int(round(w0 * k))), h), Image.LANCZOS),
+                  max(1, int(round(w0 * k))), c) for art, w0, c in sides]
+        total = sum(nw for _, nw, _ in sides) + gap
     x = (W - total) // 2
     for i, (art, nw, c) in enumerate(sides):
         p = ease_out(clamp01((lt - i * 0.18) / 0.36))
@@ -1183,7 +1192,7 @@ def draw_diptych(frame, b, lt):
         frame.paste(art, (x, y0 + off))
         d.rectangle([x, y0 + off, x + nw - 1, y0 + h + off - 1],
                     outline=(74, 84, 100), width=2)
-        x += nw + ex.get("gap", 34)
+        x += nw + gap
     note = ex.get("note")
     if note:
         d.text((60, y0 + h + 26), ellip(note, font(23, False), 940),
