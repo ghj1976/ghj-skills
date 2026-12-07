@@ -1405,7 +1405,10 @@ def beat_frame(b, lt, t, vis_dur=None):
     # poster/cover 不要整屏模糊底。结构版式（chat/layers/…）优先用**片段**当模糊动态底；
     # 没有片段（整片只有文章插画）时才退到 beat 的配图，再压暗 0.38——否则一条片子里
     # 十几张图表全是纯色渐变，就是观众说的“像 PPT 轮播”。
-    if b["layout"] in ("poster", "cover", "phone", "diptych"):
+    # v24：poster 原来 bg_img=None，四周是一块纯色渐变——6 个 poster 镜头
+    # 全变成"一张图贴在空背景上"，观众读成"照片太少"。改成拿这张照片自己的
+    # 模糊底（和 card 同一档压暗），留白就有画面了。
+    if b["layout"] in ("cover", "phone", "diptych"):
         bg_img = None
     else:
         bg_img = img
@@ -1421,7 +1424,7 @@ def beat_frame(b, lt, t, vis_dur=None):
     elif bg_clip:
         frame = clip_bg_fill(b, lt)
     elif bg_img:
-        if b["layout"] in ("card", "hook", "full"):
+        if b["layout"] in ("card", "hook", "full", "poster"):
             frame = bg_for_card(bg_img).copy()
         elif b["layout"] == "quote":
             # quote 是「整块大字」，和 text 同一档：要有足够压暗才读得清。
