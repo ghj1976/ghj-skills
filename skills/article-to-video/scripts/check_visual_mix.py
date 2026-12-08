@@ -27,7 +27,8 @@ BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 
 # 画面版式（观众看到的是"一张图"）vs 面板版式（观众看到的是"一堆字/图表"）
-IMAGE_LAYOUTS = ("card", "full", "hook", "poster", "cover", "phone", "diptych")
+IMAGE_LAYOUTS = ("card", "full", "hook", "poster", "cover", "phone", "diptych",
+                  "listen")   # listen = 原片整幅 + 示波器，是"清晰画面"
 PANEL_LAYOUTS = ("text", "quote", "data", "flow", "kpi", "compare", "bars",
                  "list", "layers", "chat", "terminal")
 # 这两种是纯文字面板里最"像 PPT"的：v12 之后默认不用（text 由占比管，留 1–2 个换节奏）

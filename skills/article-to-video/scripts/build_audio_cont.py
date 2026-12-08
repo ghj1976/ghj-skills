@@ -135,6 +135,38 @@ def snap_to_onsets(times, y, sr, tol=0.55):
     return out
 
 
+
+def snap_insert_point(y, sr, t, before=0.65, after=1.10):
+    """纯听镜头插静音的位置要在**气口**上，不能按 ASR 的边界切。
+
+    实测：ASR 给的 01_01 边界是 32.78s，可这一句的字一直念到 33.0s 才有一个
+    50ms 的气口（−43dB）。直接在那儿插 4 秒静音，会把最后一个音节劈成两半。
+    VoxCPM2 读长段时句号处的停顿只有 0.06–0.12s，`silence_spans` 的 −45dB/0.12s
+    根本抓不到，所以这里直接用 10ms 包络找**搜索窗里最深的那个点**。
+    """
+    win = max(1, int(0.01 * sr))
+    a = max(0, int((t - before) * sr))
+    b = min(len(y), int((t + after) * sr))
+    if b - a < win * 3:
+        return t
+    n = (b - a) // win
+    seg = y[a:a + n * win].reshape(n, win)
+    db = 20 * np.log10(np.sqrt((seg ** 2).mean(1)) + 1e-12)
+    k = int(np.argmin(db))
+    if db[k] > -30.0:                      # 窗里没有气口：宁可按原边界切
+        return t
+    # 取这个低谷的中心（连续低于 谷底+6dB 的那一段）
+    thr = db[k] + 6.0
+    lo = k
+    while lo > 0 and db[lo - 1] < thr:
+        lo -= 1
+    hi = k
+    while hi + 1 < n and db[hi + 1] < thr:
+        hi += 1
+    mid = (lo + hi) // 2
+    return a / sr + (mid * win) / sr
+
+
 def main():
     asr_path = AUD / "asr_times.json"
     asr = json.loads(asr_path.read_text(encoding="utf-8")) if asr_path.exists() else None
@@ -157,14 +189,14 @@ def main():
         s = int(off * SR)
         buf[s:s + len(y)] += y
     buf *= 0.89 / (float(np.max(np.abs(buf))) or 1.0)
-    sf.write(str(OUT / "narration.wav"), buf, SR, subtype="PCM_16")
 
     beats = []
     for gi in range(len(GROUPS)):
         y = pieces[gi]
         dur = len(y) / SR
         bs = [b for b in script_data.flatten()
-              if GROUPS[gi][0] <= b["scene"] <= GROUPS[gi][1] and b["id"] not in EXCLUDE]
+              if GROUPS[gi][0] <= b["scene"] <= GROUPS[gi][1] and b["id"] not in EXCLUDE
+              and b["text"].strip()]
         if asr and str(gi) in asr:
             ts = asr[str(gi)]["times"]
         else:
@@ -189,6 +221,117 @@ def main():
         b["start"] = round(snapped[i], 4)
         b["end"] = round(snapped[i + 1], 4)
         b["duration"] = round(b["end"] - b["start"], 4)
+
+    # ------------------------------------------------ 纯听镜头：插入静音 + 原声
+    # 为什么在"对齐之后"插：narration 的拍点已经按 ASR 定死了，这时把一段静音
+    # 塞进 buffer、再把后面所有时间整体后移，切点一个都不用重算。
+    order = [b for b in script_data.flatten() if b["id"] not in EXCLUDE]
+    holds, sound_events, after_hold, hold_end = [], [], {}, {}
+    for i, ob in enumerate(order):
+        ex = ob.get("extras") or {}
+        if ex.get("under"):
+            sound_events.append({"kind": "under", "beat": ob["id"], **ex["under"]})
+        if not ob.get("hold"):
+            continue
+        # 锚点 = 时间轴上紧挨在前面的那一拍。**连着的两个纯听镜头也要接上**：
+        # 01_02 / 01_03 是一段 7.5 秒连续原声被切成两拍（大字换一次），
+        # 若按"上一个有台词的拍"去锚定，两段都会落在同一个时刻，第二段把第一段盖掉。
+        anchor, prev = None, None
+        if i == 0:
+            T = 0.0                     # 开场第一拍就是纯听：从 0 开始响
+        else:
+            prev = order[i - 1]
+            if prev.get("hold"):
+                T = float(hold_end[prev["id"]])
+            else:
+                anchor = next((x for x in beats if x["id"] == prev["id"]), None)
+                if anchor is None:
+                    raise SystemExit(f"纯听镜头 {ob['id']} 的锚点 {prev['id']} 不在时间轴里")
+                T = float(anchor["end"])
+        nxt = next((order[j] for j in range(i + 1, len(order))
+                    if order[j]["text"].strip()), None)
+        if nxt is not None:
+            after_hold[nxt["id"]] = T + float(ob["hold"])
+        hold = float(ob["hold"])
+        if i == 0:
+            P = 0.0
+        elif prev.get("hold"):
+            # 连着两个纯听镜头（01_02 / 01_03 是一段 7.5s 连续原声）：第二段必须
+            # 从第一段结束处**紧接着**开始，再去"找气口"会找到前一段插入的静音里。
+            P = T
+        else:
+            P = snap_insert_point(buf, SR, T)   # 真正的"上一句播完"点
+        buf = np.insert(buf, int(round(P * SR)),
+                        np.zeros(int(round(hold * SR)), dtype=np.float32))
+        d = hold + (P - T)                    # 拍点要一起挪到 P+hold
+        for x in beats:
+            if x["start"] >= T - 1e-6:
+                x["start"] = round(x["start"] + d, 4)
+                x["end"] = round(x["end"] + d, 4)
+        if anchor is not None:
+            anchor["end"] = round(P, 4)
+            anchor["duration"] = round(anchor["end"] - anchor["start"], 4)
+        T = P
+        seg = ex.get("seg")
+        sound_events.append({"kind": "hold", "beat": ob["id"], "start": T,
+                             "seg": seg, "level": ex.get("level", -6),
+                             "fade": ex.get("fade_out", 0.25),
+                             "dur": hold})
+        hold_end[ob["id"]] = T + hold
+        print(f"  纯听 {ob['id']}: {T:6.2f}s + {hold:.1f}s 原声 {seg[0]:.1f}-{seg[1]:.1f}s",
+              flush=True)
+
+    # 纯听拍本身进时间轴（render 用 layout=listen 画它），插在锚点后面
+    for ob in order:
+        if not ob.get("hold"):
+            continue
+        ev = next(e for e in sound_events
+                  if e["kind"] == "hold" and e["beat"] == ob["id"])
+        beats.append({
+            "id": ob["id"], "scene": ob["scene"], "text": "", "sub": "",
+            "big": ob["big"], "layout": ob["layout"], "accent": ob["accent"],
+            "eyebrow": ob["eyebrow"], "img": ob["img"], "note": ob.get("note", ""),
+            "clip": ob.get("clip", ""), "extras": ob.get("extras") or {},
+            "start": round(ev["start"], 4), "end": round(ev["start"] + ev["dur"], 4),
+            "duration": round(ev["dur"], 4),
+        })
+    beats.sort(key=lambda x: x["start"])
+
+    # 旁白结束 = 最后一拍的结束（末拍通常是纯听镜头，它的 3.5s 要完整拿到），
+    # 结尾卡排在它后面。用 `len(buf)-TAIL` 算会让末拍被结尾卡截掉一半：
+    # 实测 3.5s 的「声音还在」只剩 1.69s，示波器扫到一半就硬切。
+    t = round(float(beats[-1]["end"]), 4)
+    total = max(len(buf) / SR, t + TAIL)
+    need = int(round(total * SR))
+    if len(buf) < need:
+        buf = np.pad(buf, (0, need - len(buf)))
+    # narration.wav 必须**在插入静音之后**才写：写早了，mix 读到的是没有留白的版本，
+    # 纯听段里人声还在念（实测录到的就是"4 秒静音没生效、机器声压着旁白"）。
+    sf.write(str(OUT / "narration.wav"), buf, SR, subtype="PCM_16")
+
+    # 章节第一拍吸附到真正的开口：check_audio 要求「章节切点 = 第一句开口 ±0.15s」，
+    # 实测三个章节的首拍比真实开口早 0.24s（ASR 边界偏早，落在前一句的尾音后面）。
+    # 只动**章节首拍**——其它拍点交给 check_cuts 把关，别一次全挪乱。
+    ons, _ = onsets_of(buf, SR, quiet_db=-35.0, voiced_db=-35.0, sustain=5)
+    first_of = {}
+    for i, b in enumerate(beats):
+        first_of.setdefault(b["scene"], i)
+    for si, i in first_of.items():
+        b = beats[i]
+        if si == 0 or i == 0 or b["layout"] == "listen":
+            continue
+        cand = [o for o in ons if abs(o - b["start"]) <= 0.45]
+        if not cand:
+            continue
+        ts = round(min(cand, key=lambda x: abs(x - b["start"])), 4)
+        if abs(ts - b["start"]) < 0.06:
+            continue
+        pv = beats[i - 1]
+        pv["end"] = ts
+        pv["duration"] = round(pv["end"] - pv["start"], 4)
+        b["start"] = ts
+        b["duration"] = round(b["end"] - b["start"], 4)
+        print(f"  章首吸附 {b['id']} -> {ts:.2f}s", flush=True)
 
     scenes = []
     for si, sc in enumerate(script_data.SCENES):
@@ -215,11 +358,26 @@ def main():
         beats[-1]["end"] = round(t, 4)
         beats[-1]["duration"] = round(beats[-1]["end"] - beats[-1]["start"], 4)
 
+    # 口播底下的原声要等拍点全部定稿后才落位
+    for ev in sound_events:
+        if ev["kind"] == "under":
+            b = next(x for x in beats if x["id"] == ev["beat"])
+            ev["start"] = float(after_hold.get(ev["beat"], b["start"]))
+            ev["dur"] = ev["seg"][1] - ev["seg"][0]
+    room_events = [e for e in sound_events if e.get("start") is not None]
+    duck = [(e["start"], e["dur"]) for e in room_events]
+
     tl = {"sr": SR, "duration": round(total, 4), "speech_end": round(t, 4),
-          "beats": beats, "scenes": scenes}
+          "beats": beats, "scenes": scenes,
+          "sound": [{"start": round(e["start"], 4),
+                     "dur": round(e["seg"][1] - e["seg"][0], 4),
+                     "seg": e["seg"], "level": e.get("level"),
+                     "kind": e["kind"]} for e in room_events]}
     ba.music(tl["duration"])
     ba.sfx_track(tl)
-    ba.mix()
+    ba.duck_music(duck, tl["duration"])
+    ba.room(room_events, tl["duration"])
+    ba.mix(has_room=bool(room_events))
     ba.write_srt(tl)
     ba.write_script(tl)
     (OUT / "timeline.json").write_text(json.dumps(tl, ensure_ascii=False, indent=2), encoding="utf-8")

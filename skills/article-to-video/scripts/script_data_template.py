@@ -199,6 +199,13 @@ def flatten(scenes=None):
                 "note": note,
                 "clip": clip,
                 "extras": extras or {},
+                # 纯听镜头（v25）：text 留空，extras 里写
+                #   {"hold": 4.0, "seg": [6.0, 10.0], "level": -4, "tag": "原声 01"}
+                # build_audio_cont 会在这里插入 hold 秒静音、把原声 seg 铺进来。
+                # 口播底下的原声写 {"under": {"seg": [1.2, 6.0], "level": -9}}。
+                # 一段连续原声被切成两拍时，两拍共用一张示波器带：
+                #   "scope": {"seg": [6.0, 13.5], "p0": 0.0, "p1": 0.5333}
+                "hold": (extras or {}).get("hold"),
             })
     return out
 

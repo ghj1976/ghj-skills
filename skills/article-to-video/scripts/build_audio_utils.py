@@ -20,8 +20,8 @@ OUT.mkdir(exist_ok=True)
 SR = 48000
 FFMPEG = _ffmpeg()
 # 需要 impact 音效的 beat；按项目修改
-IMPACT_IDS = ["00_01", "02_03", "04_01", "06_03"]
-RISER_BEFORE = "06_03"
+IMPACT_IDS = ["00_01", "02_03"]      # 按项目改：只给"结论落地"的那几拍
+RISER_BEFORE = ""                    # 有纯听段就别加 riser，前后要留干净
 
 
 def music(duration):
@@ -137,14 +137,90 @@ def sfx_track(tl, impacts=None, riser_before=None):
     sf.write(str(OUT / "sfx.wav"), np.stack([buf, buf], 1), SR, subtype="PCM_16")
 
 
-def mix():
-    cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
-           "-i", str(OUT / "narration.wav"), "-i", str(OUT / "music.wav"), "-i", str(OUT / "sfx.wav"),
-           "-filter_complex",
-           "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[n];"
-           "[n][1:a][2:a]amix=inputs=3:duration=longest:normalize=0,"
-           "alimiter=limit=0.95:level=false[out]",
-           "-map", "[out]", "-ar", str(SR), "-ac", "2", str(OUT / "audio_mix.wav")]
+# 原声素材（v25）：整条片子只有一条"带声音的原片"时，先把它的音轨抽成 wav 放这儿：
+#   ffmpeg -i assets/source.mp4 -vn -ac 1 -ar 48000 assets/room.wav
+ROOM_SRC = BASE / os.environ.get("ROOM_WAV", "assets/room.wav")
+
+
+def room(events, total):
+    """原声轨：把真实机房录音按 (起点, 源区间, 增益, 淡出) 铺进去。
+
+    为什么单独一条轨而不是混进 narration：
+      · 纯听镜头（hold）在 narration 里是插入的静音，原声必须正好落在那段静音上；
+      · 口播底下的原声只是"垫"，两档音量要分开设（rule：−9dB 垫底 / −6dB 纯听）；
+      · 之后若要调"声音更大一点"，只改这里，不用重跑配音。
+    """
+    y, sr = sf.read(str(ROOM_SRC), dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(1)
+    n = int(total * SR)
+    buf = np.zeros(n, dtype=np.float32)
+    for ev in events:
+        st, s0, s1 = ev["start"], ev["seg"][0], ev["seg"][1]
+        gain = 10 ** (ev.get("level", -6) / 20.0)
+        a, b = int(s0 * sr), min(len(y), int(s1 * sr))
+        seg = y[a:b].copy()
+        if not len(seg):
+            continue
+        # 段首 20ms 淡入（防噗声）；段尾按 fade 秒淡出（结尾那一镜要让声音"走远"）
+        fi = min(len(seg), int(0.02 * sr))
+        seg[:fi] *= np.linspace(0, 1, fi) ** 0.6
+        fo = min(len(seg), int(float(ev.get("fade", 0.25)) * sr))
+        if fo:
+            seg[-fo:] *= np.linspace(1, 0, fo) ** 0.8
+        seg *= gain
+        s = int(st * SR)
+        e = min(n, s + len(seg))
+        if e > s:
+            buf[s:e] += seg[:e - s]
+    peak = float(np.max(np.abs(buf))) or 1.0
+    if peak > 0.7:
+        buf *= 0.7 / peak
+    sf.write(str(OUT / "room.wav"), np.stack([buf, buf], 1), SR, subtype="PCM_16")
+    return buf
+
+
+def duck_music(regions, total, level=0.22, ramp=0.35):
+    """纯听 / 原声垫底时把垫乐压下去：机器的节拍和 Am–F–C–G 一起响会互相打。"""
+    if not regions:
+        return
+    path = OUT / "music.wav"
+    y, sr = sf.read(str(path), dtype="float32")
+    if y.ndim == 1:
+        y = np.stack([y, y], 1)
+    n = len(y)
+    env = np.ones(n, dtype=np.float32)
+    r = int(ramp * sr)
+    for st, dur in regions:
+        s = max(0, int(st * sr) - r)
+        e = min(n, int((st + dur) * sr) + r)
+        if e <= s:
+            continue
+        seg = np.full(e - s, level, dtype=np.float32)
+        k = min(r, (e - s) // 2)
+        if k > 0:
+            seg[:k] = np.linspace(1, level, k)
+            seg[-k:] = np.linspace(level, 1, k)
+        env[s:e] = np.minimum(env[s:e], seg)
+    y = y * env[:, None]
+    sf.write(str(path), y.astype(np.float32), sr, subtype="PCM_16")
+
+
+def mix(has_room=False):
+    ins = ["-i", str(OUT / "narration.wav"), "-i", str(OUT / "music.wav"),
+           "-i", str(OUT / "sfx.wav")]
+    if has_room:
+        ins += ["-i", str(OUT / "room.wav")]
+        fc = ("[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[n];"
+              "[n][1:a][2:a][3:a]amix=inputs=4:duration=longest:normalize=0,"
+              "alimiter=limit=0.95:level=false[out]")
+    else:
+        fc = ("[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[n];"
+              "[n][1:a][2:a]amix=inputs=3:duration=longest:normalize=0,"
+              "alimiter=limit=0.95:level=false[out]")
+    cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error"] + ins + [
+        "-filter_complex", fc,
+        "-map", "[out]", "-ar", str(SR), "-ac", "2", str(OUT / "audio_mix.wav")]
     subprocess.run(cmd, check=True)
 
 
@@ -153,9 +229,12 @@ def write_srt(tl):
         h = int(x // 3600); m = int(x % 3600 // 60); s = int(x % 60); ms = int((x % 1) * 1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
-    lines = []
-    for i, b in enumerate(tl["beats"], 1):
-        lines += [str(i), f"{ts(b['start'])} --> {ts(b['end'])}", b["sub"], ""]
+    lines, k = [], 0
+    for b in tl["beats"]:
+        if not (b.get("sub") or "").strip():
+            continue                 # 纯听镜头没有字幕：有字幕就不听声音了
+        k += 1
+        lines += [str(k), f"{ts(b['start'])} --> {ts(b['end'])}", b["sub"], ""]
     (OUT / "subtitles.srt").write_text("\n".join(lines), encoding="utf-8")
 
 

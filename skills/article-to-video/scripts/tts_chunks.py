@@ -112,7 +112,8 @@ def f0_report(path):
 def chunk_text(gi):
     a, b = GROUPS[gi]
     parts = [x["text"] for x in script_data.flatten()
-             if a <= x["scene"] <= b and x["id"] not in EXCLUDE]
+             if a <= x["scene"] <= b and x["id"] not in EXCLUDE
+             and x["text"].strip()]          # 纯听镜头没有台词，不占 chunk 文本
     return " ".join(parts)
 
 

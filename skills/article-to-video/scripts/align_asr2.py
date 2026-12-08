@@ -139,8 +139,11 @@ def main():
             y = y.mean(1)
         y = trim(y, sr)
         y16 = librosa.resample(y.astype(np.float32), orig_sr=sr, target_sr=16000)
+        # 纯听镜头（没有台词、由插入静音 + 原声铺成）不参与对齐：
+        # 它一个字都没有，混进 exp 序列会让前后两拍各被分走一半时长（实测 0.45s 一拍）
         beats = [b for b in script_data.flatten()
-                 if GROUPS[gi][0] <= b["scene"] <= GROUPS[gi][1] and b["id"] not in EXCLUDE]
+                 if GROUPS[gi][0] <= b["scene"] <= GROUPS[gi][1] and b["id"] not in EXCLUDE
+                 and b["text"].strip()]
 
         units = heard_units(transcribe(y16))
         # 期望序列：每个字 + 它属于第几个 beat

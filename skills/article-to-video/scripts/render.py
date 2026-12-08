@@ -1339,7 +1339,117 @@ def image_card(frame, b, lt, prog=0.0, y=540, h=608, zoom_max=0.10, duration=Non
     return frame
 
 
+# ---------------------------------------------------------------- listen（原声镜头）
+# 这条片子的核心是"让人真的听见机器"。纯听镜头不能是一块静止画面：
+#   · 上半屏：原片按 1.0× 同步播放（make_clips 的区间 = 音频区间，帧数 = 秒数×30）
+#   · 中间：一条**按真实波形画的**示波器带（make_scope.py），播放头固定，波形往后滚
+#   · 下面：3–5 个字的大字，只给一句判断；没有字幕
+LISTEN_WIN_Y, LISTEN_WIN_H = 296, 620
+SCOPE_Y, SCOPE_H = 1024, 300
+
+
+def _scope_meta(cid):
+    return json.loads((CLIPS / cid / "scope.json").read_text(encoding="utf-8"))
+
+
+def listen_scope(frame, b, lt):
+    """示波器带：全段铺满 1080，播放头按进度从左扫到右。
+
+    已经听过的一段是亮的，还没到的是暗的（两张预渲染的图切着贴，不逐帧滤镜）；
+    播放头处画一条亮线 + 一个发光块，让"声音正在经过"这件事看得见。
+    """
+    cid = b["clip"]
+    dur = max(0.4, float(b["end"] - b["start"]))
+    prog = clamp01(lt / dur)
+    # 一拍可能是"一段连续原声"的后半截（01_02 / 01_03 是 7.5 秒切成两拍）：
+    # 两拍用同一张带子、只把扫描区间接上，面板就不会在中途"清零重来"。
+    sc = (b.get("extras") or {}).get("scope") or {}
+    p0 = float(sc.get("p0", 0.0))
+    p1 = float(sc.get("p1", 1.0))
+    frac = p0 + (p1 - p0) * prog
+    px = max(0, min(W, int(round(frac * W))))
+    bright = Image.open(CLIPS / cid / "scope.png").convert("RGB")
+    dim = Image.open(CLIPS / cid / "scope_dim.png").convert("RGB")
+    frame.paste(dim, (0, SCOPE_Y))
+    if px > 0:
+        frame.paste(bright.crop((0, 0, px, SCOPE_H)), (0, SCOPE_Y))
+    d = ImageDraw.Draw(frame)
+    # 播放头
+    d.rectangle([px - 1, SCOPE_Y, px + 1, SCOPE_Y + SCOPE_H], fill=(255, 255, 255))
+    d.polygon([(px - 9, SCOPE_Y), (px + 9, SCOPE_Y), (px, SCOPE_Y + 13)],
+              fill=(255, 255, 255))
+    d.rectangle([0, SCOPE_Y - 3, W, SCOPE_Y - 1], fill=(52, 68, 88))
+    d.rectangle([0, SCOPE_Y + SCOPE_H, W, SCOPE_Y + SCOPE_H + 2], fill=(52, 68, 88))
+
+
+def draw_listen(frame, b, lt):
+    """原声镜头：画面在动、波形在滚、只有 3–5 个字。"""
+    ac = accent(b)
+    ex = b.get("extras") or {}
+    dur = max(0.4, float(b["end"] - b["start"]))
+    prog = clamp01(lt / dur)
+    d = ImageDraw.Draw(frame)
+
+    # 上半屏：原片整幅（与音频同一区间，1.0×）
+    src = clip_frame_image(b, lt)
+    if src.size != (W, LISTEN_WIN_H):
+        src = ImageOps.fit(src, (W, LISTEN_WIN_H), method=Image.LANCZOS)
+    frame.paste(src, (0, LISTEN_WIN_Y))
+    d.rectangle([0, LISTEN_WIN_Y - 3, W, LISTEN_WIN_Y - 1], fill=ac)
+    d.rectangle([0, LISTEN_WIN_Y + LISTEN_WIN_H, W, LISTEN_WIN_H + LISTEN_WIN_Y + 2],
+                fill=(30, 38, 50))
+    # REC：一个会闪的红点 + 原声标签，告诉观众"这不是配乐"
+    blink = 1.0 if (lt % 1.0) < 0.62 else 0.25
+    rx, ry = 26, LISTEN_WIN_Y + 20
+    d.rounded_rectangle([rx - 10, ry - 8, rx + 232, ry + 46], radius=10,
+                        fill=(10, 12, 16))
+    red = (int(255 * blink), 42, 42)
+    d.ellipse([rx + 6, ry + 12, rx + 22, ry + 28], fill=red)
+    d.text((rx + 34, ry + 4), ex.get("tag") or "原声", font=font(26), fill=(240, 244, 250))
+    # 时间码：这一段自己走到哪了（垫一块深色，压在过曝的画面上也读得清）
+    tc = f"{lt:04.1f} / {dur:04.1f}"
+    tw = font(24, False).getlength(tc)
+    d.rounded_rectangle([W - 26 - tw - 22, LISTEN_WIN_Y + 12,
+                         W - 14, LISTEN_WIN_Y + 54], radius=10, fill=(10, 12, 16))
+    d.text((W - 26, LISTEN_WIN_Y + 20), tc, font=font(24, False),
+           fill=(226, 232, 240), anchor="ra")
+
+    # 这一段是什么（地点 / 序列号）
+    tag2 = ex.get("sub_tag") or ""
+    if tag2:
+        d.text((60, LISTEN_WIN_Y + LISTEN_WIN_H + 20), tag2, font=font(26, False),
+               fill=(166, 178, 196))
+
+    # 示波器
+    listen_scope(frame, b, lt)
+    d.text((60, SCOPE_Y + SCOPE_H - 30), "原声 · 未做任何处理",
+             font=font(24, False), fill=(120, 196, 210))
+    seg_len = dur
+    _sc = (b.get("extras") or {}).get("scope") or {}
+    if _sc.get("seg"):
+        seg_len = _sc["seg"][1] - _sc["seg"][0]
+    d.text((W - 60, SCOPE_Y + SCOPE_H - 30), f"这段 {seg_len:0.1f} 秒",
+             font=font(24, False), fill=(120, 132, 150), anchor="ra")
+
+    # 大字：只有 3–5 个字，居中
+    big = b.get("big") or ""
+    if big:
+        f, size = fit_big(big, start=168, min_size=64, maxw=940)
+        y = 1440 + int(14 * (1 - ease_out(lt / 0.32)))
+        d.text((W // 2 + 3, y + 5), big, font=f, fill=(0, 0, 0), anchor="ma",
+               stroke_width=6, stroke_fill=(0, 0, 0))
+        d.text((W // 2, y), big, font=f, fill=ac, anchor="ma",
+               stroke_width=3, stroke_fill=(6, 9, 14))
+        bb = d.textbbox((W // 2, y), big, font=f, anchor="ma")
+        w = int(min(320, f.getlength(big) * 0.6) * ease_out(lt / 0.4))
+        if w:
+            d.rectangle([W // 2 - w // 2, bb[3] + 18, W // 2 + w // 2, bb[3] + 26], fill=ac)
+    return frame
+
+
 def draw_caption(frame, b, t):
+    if not (b["sub"] or "").strip():
+        return                       # 纯听镜头不配字幕：字幕会把人从声音上带走
     if not (b["start"] - 0.05 <= t <= b["end"] + 0.12):
         return
     rgb, mask = cap_for(b)
@@ -1401,6 +1511,17 @@ def slow_zoom(frame, prog, amt=0.045):
 
 def beat_frame(b, lt, t, vis_dur=None):
     img = b.get("img")
+    if b["layout"] == "listen":
+        # 原声镜头：背景是同一段片段的模糊整屏（四周不是黑底），上面再贴清晰窗口
+        cid = b.get("clip") or ""
+        if cid and (CLIPS / cid / "meta.json").exists():
+            src = clip_frame_image(b, lt)
+            bg = ImageOps.fit(src, (W, H), method=Image.LANCZOS).filter(
+                ImageFilter.GaussianBlur(24))
+            bg = ImageEnhance.Brightness(bg).enhance(0.42)
+        else:
+            bg = bg_for_card(img).copy()
+        return draw_listen(bg, b, lt)
     prog = (t - b["start"]) / max(0.9, b["end"] - b["start"])
     # poster/cover 不要整屏模糊底。结构版式（chat/layers/…）优先用**片段**当模糊动态底；
     # 没有片段（整片只有文章插画）时才退到 beat 的配图，再压暗 0.38——否则一条片子里

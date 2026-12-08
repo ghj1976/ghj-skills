@@ -100,7 +100,10 @@ def check_audio(beats, wav, min_gap, fails, warns):
         raise SystemExit(f"没有 {wav}：先跑 build_audio_cont.py")
     e, hop, thr = envelope(wav)
     for b in beats:
-        if not any(p in b["text"] for p in SENTENCE):
+        # 只有**内部**还有句号/分号才要求缝：一拍就一句话、末尾那个「。」是它的终点，
+        # 不该按“两句之间要有 0.15s 停顿”去量（实测 01_06 是单句 + 逗号，
+        # 逗号缝 0.14s 被判 FAIL，而它本来就不是两句话）。
+        if not any(p in b["text"][:-1] for p in SENTENCE):
             continue
         lo = int((b["start"] + 0.06) / hop)
         hi = min(len(e) - 1, int((b["end"] - 0.06) / hop))
@@ -109,7 +112,8 @@ def check_audio(beats, wav, min_gap, fails, warns):
         runs = silence_runs(e, lo, hi, thr)
         longest = max((d for _, d in runs), default=0) * hop
         if longest < min_gap:
-            where = [f"{b['start'] + s * hop:.2f}s 处 {d * hop:.2f}s" for s, d in runs] or ["没有静音"]
+            where = [f"{b['start'] + 0.06 + (s - lo) * hop:.2f}s 处 {d * hop:.2f}s"
+                     for s, d in runs] or ["没有静音"]
             fails.append(
                 f"{b['id']} 这一拍里有句号/分号，但内部最长的缝只有 {longest:.2f}s（<{min_gap:.2f}s）："
                 f"{b['text'][:26]}…  实测缝：{'、'.join(where)}。"
