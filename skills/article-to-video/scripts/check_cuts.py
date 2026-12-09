@@ -171,6 +171,11 @@ def main():
             # 落在 0.35s 内说明它本来就是“停顿之后的开口”，不动。
             if t - e < 0.35:
                 continue
+            # 挪过去会不会把上一拍压成"不可能的快"？会就说明那次停顿是**句中的**，
+            # 不是句首——这时候硬挪，观众看到的就是"上一句还没说完，画面已经跳了"
+            # （实测 03_01：挪到 80.98 会把「可还有一家…第三家 Klarna」压成 12.1 字/秒）。
+            if len(prev["text"]) / max(1e-6, e - prev["start"]) > 7.6:
+                continue
             late.append((b["id"], t, prev, b, e, cp, len(prev["text"]) / max(1e-6, e - prev["start"])))
 
     if not bad and not late:
