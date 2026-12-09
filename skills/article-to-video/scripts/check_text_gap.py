@@ -25,7 +25,8 @@ sys.path.insert(0, str(BASE))
 import render  # noqa: E402
 
 # 文字下方的「障碍物」：卡片顶 / 舞台顶。数字是像素，改版式时一起改这里。
-CARD_TOP = {"card": 540, "hook": 540, "full": 470, "phone": 470, "diptych": 470}
+CARD_TOP = {"card": 540, "hook": 540, "full": 470, "phone": 470, "diptych": 470,
+            "poster": 500}
 
 
 def obstacle(b):

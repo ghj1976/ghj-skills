@@ -331,6 +331,11 @@ def layout_text_box(b):
         return 150, 236, 442
     if lay in STAGE_LAYOUTS:
         return 200, 262, STAGE_TOP - 28
+    if lay == "poster":
+        # poster_card() 从 y=500 起（v14 把 540/800 改成 500/760），但这里原来落到
+        # 下面的默认分支（200/268/512）：200px 的字形下缘在 511，下划线正好压在卡片
+        # 顶边上（实测「旧金山号」的橙色下划线贴住徽章卡的上沿 0px 间距）。
+        return 150, 236, 472
     if lay == "text":
         if has_win(b):
             start = 200 if len(big) <= 4 else 172 if len(big) <= 6 else 146

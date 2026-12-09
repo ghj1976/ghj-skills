@@ -376,7 +376,10 @@ def main():
     ba.music(tl["duration"])
     ba.sfx_track(tl)
     ba.duck_music(duck, tl["duration"])
-    ba.room(room_events, tl["duration"])
+    # 没有原声的片子（只有配图、没有原片）不能调 room()：它一进来就 read assets/room.wav，
+    # 没这个文件直接 LibsndfileError（v25 是"必有原声"的写法）。
+    if room_events:
+        ba.room(room_events, tl["duration"])
     ba.mix(has_room=bool(room_events))
     ba.write_srt(tl)
     ba.write_script(tl)
