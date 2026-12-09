@@ -791,8 +791,11 @@ def draw_bars(frame, b, lt):
     d = ImageDraw.Draw(frame)
     n = max(1, len(rows))
     maxv = float(ex.get("max") or max([float(r.get("value", 0)) for r in rows] + [1]))
-    top = STAGE_TOP + 16
-    rh = min(152, int((STAGE_BOT - top - 30) / n))
+    rh = min(152, int((STAGE_BOT - STAGE_TOP - 46) / n))
+    # 只有两行时原来从 STAGE_TOP+16 起排，下面空出 390px（观众看到"标题 + 两根条 + 一大片空"）。
+    # 整块上下居中，行数少也不会让舞台下半截空着（v30）。
+    block = n * rh
+    top = STAGE_TOP + 16 + max(0, (STAGE_BOT - STAGE_TOP - 46 - block) // 2)
     f_lab = font(27, False)
     f_val = font(42)
     for i, r in enumerate(rows):

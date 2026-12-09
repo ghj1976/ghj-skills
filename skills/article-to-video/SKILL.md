@@ -2297,6 +2297,7 @@ python check_title.py --file out/发布文案.md     # 不过就改到过，退�
 | 成片第一句 1.1 秒才开口 | `build_audio_cont.LEAD = 1.0` | `LEAD = 0.35`；视频号第一秒就是生死线 |
 | `VOX_MODEL` 变成 `C;\\wsl.localhost\...`，报 `HFValidationError` | 路径变量塞进了 `WSLENV`，被 WSL 做了路径转换 | `WSLENV` 只放 `VIDEO_*` 这类纯文本变量；路径用默认值或写死 |
 | mux 报 `CalledProcessError`（退出码 4294967274），文件名带问号 | `run_env.sh` 是 CRLF，`export X=...` 末尾多一个 `\r` | `sed -i 's/\r$//' run_env.sh`，文件必须 LF |
+| `bars` 只有两行时，舞台下半截一大片空（观众看到"标题 + 两根条 + 空"） | `draw_bars()` 原来从 `STAGE_TOP+16` 起排，两行只占 300px，下面 390px 空着 | v30 起整块上下居中（`block = n*rh` 后按剩余高度折半下移），行数少也不空 |
 | TTS 只生成了 chunk 0 和 2，chunk 1 永远缺 | `tts_chunks.py` 的 `--part 0 --of 2` 只跑偶数段 | 一次跑全部用 `--of 1`（会跳过已存在的段） |
 | 某几拍字/秒 12.7、11.4，字幕一闪而过 | 中文数字被转成阿拉伯数字，`align_asr2` 跳过这几个词 | `fix_cps.py`：音节流 + 尾音匹配 + 只在 cps 越界时把切点挪到 ±2.5s 内最平衡的开口（规则 56） |
 | 图上自带的贴边文字被切掉半个字 | `card` 的 1.22 倍机位固定裁掉 5–6%/边，补边救不了 | 选不贴边的图，或换 `full`/`poster`（规则 57） |
