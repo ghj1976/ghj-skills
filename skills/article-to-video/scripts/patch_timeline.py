@@ -3,8 +3,12 @@
 
 为什么需要：`render.py` 读的是烘焙好的 `out/timeline.json`，不会重新 import script_data；
 而 `build_audio_cont.py` 会重算切点，把 `fix_cps.py` 修好的几处又冲回去（那几个数字句
-的切点 whisper 认不出来）。所以改了 `layout / img / big / extras / eyebrow` 之后走这里：
+的切点 whisper 认不出来）。所以改了 `layout / img / big / extras / eyebrow / clip` 之后走这里：
 时间一个不动，音频、字幕、`asr_times.json` 全部复用，重渲只要 2 分钟。
+
+v33：`clip` 也在同步列表里。以前漏了它——把某一拍从静图改成片段后，timeline 里还是 `clip=""`，
+渲染出来仍是静图，**不报错、不警告**（v33 实测 06_03 白渲了一遍）。改完仍要扫一眼
+`check_visual_mix.py` 的「动态片段 N 个」有没有变。
 
 用法：
   python patch_timeline.py            # 同步画面字段并打印差异
@@ -19,7 +23,7 @@ import build_audio_utils as ba
 
 BASE = Path(__file__).resolve().parent
 OUT = BASE / "out"
-FIELDS = ("text", "sub", "big", "layout", "accent", "eyebrow", "img", "note", "extras")
+FIELDS = ("text", "sub", "big", "layout", "accent", "eyebrow", "img", "note", "extras", "clip")
 
 
 def main():
