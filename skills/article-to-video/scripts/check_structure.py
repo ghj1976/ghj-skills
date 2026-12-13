@@ -29,7 +29,18 @@ v14 补的第四项：**路线图的分组必须装得下每一章**。
     评语是「就两层，后面讲了好多，关联不大」。现在要求：口播说了分组（两个身份/就两层）
     就必须有 STRUCTURE['groups']，每章写 group，且 groups[].ops 的字面 = 该组章节的 label。
 
+v36 补的第五项：**叙事顺序也要写在结构卡上**（这条不是"结构对不对"，是"观众跟不跟得下来"）。
+    结构卡只写 q / part / handoff 时，一条 2:16 的人物片能全 PASS，观众却说
+    「大家不熟悉这个人，素材拼接还很跳跃，直接弃看」——开场是代词 + 比喻、同章两个时间框架、
+    三件事不报号、章长差 2 倍，四个问题**在卡上就能看见，只是没人写**。现在要求：
+      cast     观众要记住的人/机构（≤3 个）
+      opening  {"anchor": ["粮食","化肥"], "name_at": 2}
+      每章     当章的时间锚 `when`（"1915" / "1900s"）与秒数预算 `t`
+    `--card` 在**写 beat 之前**跑（缺字段直接 FAIL）；不带 `--card` 时缺字段只 WARN，
+    老项目不至于一跑就红。写 beat 之后再用 `check_flow.py` 验"正文有没有兑现这张卡"。
+
 用法：
+  python check_structure.py --card            # 0.9 设计期：只查卡（缺 v36 四字段直接 FAIL）
   python check_structure.py                  # 读 script_data.STRUCTURE 与 SCENES
   python check_structure.py --max-chapter 40 --max-beats 8
 退出码：PASS 0 / FAIL 1
@@ -246,22 +257,140 @@ def chapter_secs(scenes, tl):
     return out, "estimate"
 
 
+# ---------------------------------------------------------------- v36：叙事顺序在 0.9 就要定
+WHEN_YEAR = re.compile(r"(1[89]\d{2}|20\d{2})")
+
+
+def _when_year(w):
+    """把结构卡里的 when 解析成年份：1915.4 → 1915，1900s → 1900，战后 → None。"""
+    if w is None:
+        return None
+    t = str(w).strip()
+    m = WHEN_YEAR.search(t)
+    if m:
+        return int(m.group(1))
+    m = re.match(r"^(\d{3,4})\s*s$", t)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def check_card_design(struct, chs, fails, warns, card_mode):
+    """结构卡里的「叙事顺序」四项：cast / opening / 每章 when / 每章 t 预算。
+
+    为什么放在 0.9、而不是等成片被否（v36）：一条 2:16 的人物片，配音、字幕、画面、十个门禁
+    全 PASS，观众却说「大家不熟悉这个人，素材拼接还很跳跃，直接弃看」。四处病灶——
+    开场是代词 + 比喻、同章两个时间框架、三件事不报号、章长差 2 倍——全都是结构卡上就能看见的；
+    而当时的结构卡只写了 q / part / handoff（承诺兑现、一章一问、交接句），一个字都没提
+    「观众认不认识这个人、时间往哪走、观众知不知道走到第几步、哪章比别人长一倍」。
+
+    这四项写不出来就别开写 beat：改结构卡 5 分钟；改完成片要重配 + 重对齐 + 重渲，实测 35 分钟。
+    """
+    cast = struct.get("cast") or []
+    opening = struct.get("opening") or {}
+    missing = []
+    if not cast:
+        missing.append("cast（观众要记住的人/机构，≤3 个）")
+    if not opening.get("anchor"):
+        missing.append("opening.anchor（第 1 拍用哪个观众已经认识的名词起手）")
+    if opening.get("name_at") is None:
+        missing.append("opening.name_at（名字出现在第几拍，≤2）")
+    for i, c in enumerate(chs):
+        if c.get("part") and not c.get("when"):
+            missing.append("scene %d 的 when（这一章发生在哪一年/哪个阶段）" % i)
+        if c.get("t") is None:
+            missing.append("scene %d 的 t（目标秒数预算）" % i)
+    if missing:
+        msg = ("结构卡缺叙事顺序字段（v36）：" + "；".join(missing[:6])
+               + ("…" if len(missing) > 6 else "")
+               + "。这四项决定「观众认不认识这个人、时间往哪走、走到第几步、哪章特别长」，"
+                 "写 beat 之前就要定，定完跑 `check_structure.py --card`")
+        (fails if card_mode else warns).append(msg)
+
+    if cast:
+        print("  要观众记住的人/机构（cast）：" + "、".join(str(c) for c in cast))
+        if len(cast) > 3:
+            fails.append("cast 有 %d 个（%s）：2–3 分钟的片子 ≤3 个；每多一个就多一次"
+                         "「这是谁」的走神，砍掉或压成「他的朋友」（规则 97）"
+                         % (len(cast), "、".join(str(c) for c in cast)))
+
+    if opening:
+        anc = opening.get("anchor")
+        anc_s = "、".join(anc) if isinstance(anc, (list, tuple)) else str(anc or "")
+        nat = opening.get("name_at")
+        print("  开场设计：锚词「%s」，名字在第 %s 拍" % (anc_s, nat))
+        if anc_s:
+            try:
+                import check_flow as _cf
+                hit = [w for w in _cf.ANCHOR if w in anc_s] or [w for w in _cf.KNOWN if w in anc_s]
+            except Exception:
+                hit = None
+            if hit is not None and not hit:
+                fails.append("opening.anchor「%s」不在「观众已经认识」的词表里"
+                             "（粮食/化肥/油价/工资/手机…，见 check_flow.ANCHOR）："
+                             "不熟的人第一句必须落在观众认识的东西上（规则 96）" % anc_s)
+        if nat is not None and int(nat) > 2:
+            fails.append("opening.name_at = %s：名字最迟第 2 拍，前两拍还在用没有定义的指代，"
+                         "观众读到的是「你在说谁」（规则 96）" % nat)
+
+    last, last_i = None, None
+    for i, c in enumerate(chs):
+        if not c.get("part"):
+            continue
+        y = _when_year(c.get("when"))
+        if y is None:
+            continue
+        if last is not None and y < last:
+            fails.append("scene %d（%s）的 when=%s 比上一章（scene %d，%s）更早："
+                         "正文只许往前走，远跳的段落搬到开场当预告片（规则 97）"
+                         % (i, c.get("label"), c.get("when"), last_i,
+                            chs[last_i].get("when")))
+        last, last_i = y, i
+
+    ts = [(i, float(c["t"])) for i, c in enumerate(chs) if c.get("t") is not None]
+    if len(ts) == len(chs) and ts:
+        vals = [v for _, v in ts]
+        mx, mn, total = max(vals), min(vals), sum(vals)
+        print("  章长预算：" + " / ".join("%.0fs" % v for v in vals)
+              + " = %.0fs，最长/最短 = %.2f" % (total, mx / max(mn, 0.1)))
+        if mx / max(mn, 0.1) > 1.8:
+            fails.append("章长预算最长 %.0fs / 最短 %.0fs = %.2f 倍（阈值 1.8）："
+                         "最长那章一定塞了两个问题，先砍再写 beat（规则 98）"
+                         % (mx, mn, mx / max(mn, 0.1)))
+        if not (100 <= total <= 210):
+            warns.append("章长预算合计 %.0fs，落在 1:40–3:30 之外："
+                         "超 3:30 完播会掉，少于 1:40 撑不起「三件事」" % total)
+    print()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-chapter", type=float, default=40.0,
                     help="单章时长上限（秒），超了多半是塞了两件事")
     ap.add_argument("--max-beats", type=int, default=8, help="单章 beat 数上限")
+    ap.add_argument("--card", action="store_true",
+                    help="0.9 设计期：只查结构卡（cast/opening/when/t 缺了直接 FAIL），"
+                         "可以还没有 beat / timeline")
+    ap.add_argument("--script", default=None,
+                    help="指定另一份 script_data.py（回归旧版用，如 out/v1/script_data_v1.py）")
     a = ap.parse_args()
 
-    scenes = script_data.SCENES
-    beats = script_data.flatten()
+    smod = script_data
+    if a.script:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_struct_target", a.script)
+        smod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(smod)
+
+    scenes = smod.SCENES
+    beats = smod.flatten()
     tl = None
     p = BASE / "out" / "timeline.json"
     if p.exists():
         tl = json.loads(p.read_text(encoding="utf-8"))
     secs, src = chapter_secs(scenes, tl)
 
-    struct = getattr(script_data, "STRUCTURE", None)
+    struct = getattr(smod, "STRUCTURE", None)
     promises = spoken_promises(beats)
     fails, warns = [], []
 
@@ -345,6 +474,10 @@ def main():
 
     # 5) 路线图（分组）与章节字面对齐——「就两层 / 后面讲了好多」就是这一项漏掉的
     check_groups(struct, chs, beats, fails, warns)
+
+    # 6) 叙事顺序（v36）：cast / opening / 每章 when / 章长预算
+    #    --card 时不看 beat，专给「写 beat 之前」用；缺字段直接 FAIL
+    check_card_design(struct, chs, fails, warns, a.card)
 
     for w in warns:
         print(f"[warn] {w}")

@@ -143,14 +143,31 @@ def main():
             tl = None
     secs, src = chapter_secs(mod, tl)
     struct = getattr(mod, "STRUCTURE", None) or {}
+    chapters = struct.get("chapters") or []
     fails, warns = [], []
 
     print(f"{a.script}\n{len(beats)} 拍 / {len(scenes)} 场 / 时长来源：{src}\n")
 
     # ---------------------------------------------------------------- A 开场锚定
+    # v36：cast / opening 是**结构卡上的字段**（`check_structure.py --card` 在 0.9 就查过），
+    # 这里做第二遍：确认写出来的 beat 真的兑现了那张卡（别卡上写"锚粮食"、正文却还是"他把…"）。
     first = beats[0]
     t1 = first["text"]
     print(f"[A] 开场第 1 拍（{first['id']}）：「{t1}」")
+    op = struct.get("opening") or {}
+    if op.get("anchor"):
+        anc = op["anchor"]
+        anc_s = "、".join(anc) if isinstance(anc, (list, tuple)) else str(anc)
+        miss = [w for w in (anc if isinstance(anc, (list, tuple)) else [anc_s]) if w not in t1]
+        if miss:
+            fails.append(
+                f"结构卡 opening.anchor 写的是「{anc_s}」，但第 1 拍里没有"
+                f"（缺：{'、'.join(miss)}）——卡和正文对不上，观众听到的还是没有一个锚（规则 96）")
+        else:
+            print(f"    结构卡声明的锚词兑现了：{anc_s}")
+    if op.get("name_at") is not None:
+        nat = int(op["name_at"])
+        print(f"    结构卡声明名字在第 {nat} 拍出现")
     if t1.startswith(PRONOUN_HEAD):
         fails.append(
             f"开场第 1 拍以「{t1[:2]}」开头——观众还不认识这个指代。"
@@ -167,7 +184,7 @@ def main():
         fails.append(
             f"开场第 1 拍里没有一个「观众已经认识」的名词（粮食/化肥/油价/工资/手机…）。"
                 f"不熟悉的题材尤其要先说清「这件事跟观众有什么关系」，再给名字（规则 96）")
-    cast = getattr(mod, "CAST", None)
+    cast = struct.get("cast") or getattr(mod, "CAST", None)
     if cast:
         print(f"    要记住的人/机构（CAST）：{'、'.join(cast)}")
         if len(cast) > a.max_cast:
@@ -231,10 +248,24 @@ def main():
                     f"观众读到的是跳帧。把远跳那几拍挪到开场（预告片）或本章末尾（规则 97）")
             if rows:
                 print("    本章时间轴：" + " → ".join(rows))
+            # 卡与正文对账：结构卡写了 when，正文里却找不到这个年份 → 卡是摆设
+            c_when = (chapters[si] or {}).get("when") if si < len(chapters) else None
+            if c_when:
+                # when 是**设计标注**（这一章从哪一年讲起），不强制念出来：
+                # 把"卡上写的年份"和"这一章真正念到的年份"并排打出来，人眼对一眼即可。
+                spoken = []
+                for t in texts:
+                    m2 = YEAR_ABS.search(t)
+                    if m2:
+                        spoken.append(m2.group(1))
+                        continue
+                    m3 = YEAR_CN.search(t)
+                    if m3 and all(ch in CN_D for ch in m3.group(1)):
+                        spoken.append(str(int("".join(str(CN_D[ch]) for ch in m3.group(1)))))
+                print(f"    卡 when={c_when}；这一章念到的年份：{('、'.join(spoken) or '（没有明写年份）')}")
 
     # ---------------------------------------------------------------- C 报号
     print("\n[C] 报号（三件事只说在画面上，等于没说）")
-    chapters = struct.get("chapters") or []
     for si, sc in enumerate(scenes):
         c = chapters[si] if si < len(chapters) else {}
         part = c.get("part") or 0
