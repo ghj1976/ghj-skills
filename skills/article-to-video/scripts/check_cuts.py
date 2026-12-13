@@ -102,6 +102,27 @@ def level(db, win, t0, t1):
     return float(np.mean(db[a:b])) if b > a else -120.0
 
 
+def sync_scenes(tl):
+    """拍边界挪过之后，场景边界跟着走（v35 补）。
+
+    实测踩到的坑：`fix_sync.py` 把 `01_00` 从 22.27 挪到 21.08（真实开口），
+    但 `scenes[1].start` 还停在 22.27——`check_audio` 拿"场景起点"比"实际开口"，
+    报 PASS（22.27 vs 22.24，差 0.03），而章节标签/黑场其实比第一拍晚 1.19 秒，
+    正好落在句子中间。凡是按拍改时间（`fix_sync` / `check_cuts --fix` / `fix_cps`），
+    写完 timeline 之前都要调一次它。
+    """
+    by = {}
+    for b in tl.get("beats", []):
+        by.setdefault(b.get("scene"), []).append(b)
+    for s in tl.get("scenes", []):
+        bl = by.get(s.get("index"))
+        if not bl:
+            continue
+        s["start"] = round(bl[0]["start"], 4)
+        s["end"] = round(bl[-1]["end"], 4)
+    return tl
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeline", default=str(OUT / "timeline.json"))
@@ -225,6 +246,7 @@ def main():
         moved += 1
         print(f"  fixed {bid}: {t:.2f} → {best:.2f}")
 
+    sync_scenes(tl)
     Path(a.timeline).write_text(json.dumps(tl, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
         import build_audio_utils as ba
