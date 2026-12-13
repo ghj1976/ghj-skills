@@ -63,12 +63,33 @@ def load(path):
 
 
 def f0_median(path, sec=20):
-    """和 check_voice.py 同一套量法（前 20 秒 pyin 中位数），保证两个脚本口径一致。"""
+    """前 sec 秒的 pyin 中位数。**只为兼容保留**：v34 起判据用 f0_whole（整段）。"""
     y, sr = load(path)
     f = librosa.pyin(y[:min(len(y), sr * sec)], fmin=60, fmax=400,
                      sr=sr, frame_length=2048)[0]
     f = f[~np.isnan(f)]
     return float(np.median(f)) if len(f) else float("nan"), len(y) / sr
+
+
+def f0_whole(path, win=10.0):
+    """整段 f0：10 秒窗逐段取中位再取中位。和 check_voice.py 同一套口径（v34）。
+
+    为什么不用前 20 秒：本片 chunk_3 前 20 秒 242.8Hz、整段 271.0Hz，
+    相邻段的 Δf0 也因此被算成 -8.6Hz（其实是 -25Hz 以上），
+    正好卡在 ±10Hz 的门槛内——这就是"每段都合格、成片后半截换人"的漏点。
+    """
+    y, sr = load(path)
+    n = int(win * sr)
+    vals = []
+    for a in range(0, len(y), n):
+        seg = y[a:a + n]
+        if len(seg) < sr:
+            continue
+        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
+        f = f[~np.isnan(f)]
+        if len(f):
+            vals.append(float(np.median(f)))
+    return (float(np.median(vals)) if vals else float("nan")), len(y) / sr
 
 
 def mfcc_emb(y, sr):
@@ -142,15 +163,17 @@ def main():
 
     rows = []
     for i, f in enumerate(files):
-        f0, dur = f0_median(f)
+        f0, dur = f0_whole(f)
         stem = Path(f).stem
+        f20, _ = f0_median(f)
         rows.append({"i": i, "file": Path(f).name, "f0": f0, "dur": dur,
+                     "f20": f20,
                      "cps": (chars.get(i, 0) / dur) if dur else float("nan"),
                      "tempo": tmap.get(stem, tempo)})
 
     fails, warns = [], []
     print(f"{a.dir}  段数 {len(rows)}\n")
-    print(f"{'#':<3}{'chunk':<10}{'f0(Hz)':>8}{'cps':>7}{'atempo':>8}"
+    print(f"{'#':<3}{'chunk':<10}{'f0整段':>8}{'f0前20s':>9}{'cps':>7}{'atempo':>8}"
           f"{'Δf0(上段)':>10}{'cos2.5s':>9}{'cos6s':>8}")
     for k, r in enumerate(rows):
         d = ""
@@ -164,7 +187,7 @@ def main():
             c = f"{cos(mfcc_emb(ya[-n_a:], sra), mfcc_emb(yb[:n_b], srb)):.3f}"
             m_a, m_b = int(CONTEXT_SEC * sra), int(CONTEXT_SEC * srb)
             c6 = f"{cos(mfcc_emb(ya[-m_a:], sra), mfcc_emb(yb[:m_b], srb)):.3f}"
-        print(f"{r['i']:<3}{r['file']:<10}{r['f0']:>8.1f}{r['cps']:>7.2f}"
+        print(f"{r['i']:<3}{r['file']:<10}{r['f0']:>8.1f}{r['f20']:>9.1f}{r['cps']:>7.2f}"
               f"{r['tempo']:>8.3f}{d:>10}{c:>9}{c6:>8}")
 
     print()

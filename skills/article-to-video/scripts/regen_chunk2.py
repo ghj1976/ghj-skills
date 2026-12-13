@@ -20,6 +20,7 @@
 clean_audio.py（可用 TEMPO_MAP 逐段调速）/ check_voice.py。
 """
 import argparse
+import subprocess
 import sys
 
 import librosa
@@ -30,6 +31,7 @@ import torch
 from voxcpm import VoxCPM
 
 import tts_chunks as base
+from ffmpeg_path import ffmpeg
 
 
 def feats(y, sr):
@@ -53,6 +55,83 @@ def ltas_corr(a, b):
     return float(np.corrcoef(np.log(a[:n] + 1e-12), np.log(b[:n] + 1e-12))[0, 1])
 
 
+# ---------------------------------------------------------------- v34：量「处理后」的整段
+def tempo_for(gi):
+    """clean_audio.py 会用的那一个 atempo（TEMPO_MAP 优先，其次 TEMPO，最后 voice.json）。"""
+    try:
+        import project_config as pc
+        tmap = getattr(pc, "TEMPO_MAP", None) or {}
+        if f"chunk_{gi}" in tmap:
+            return float(tmap[f"chunk_{gi}"])
+        t = getattr(pc, "TEMPO", None)
+        if t:
+            return float(t)
+    except ImportError:
+        pass
+    return float(base.TEMPO)
+
+
+def post_process(y, sr, gi):
+    """候选先跑一遍成品链路：atempo → 裁首尾静音 → 压长停顿（和 clean_audio 同一套函数）。
+
+    为什么必须这么量：`--post` 之前，候选的 f0 是 raw 前 20 秒；成品是 atempo 之后前 20 秒，
+    两者覆盖的**文字不是同一段**。实测同一 take raw 251.4Hz → 成品 235.9Hz（差 15.5Hz），
+    raw 上挑出来的"最像参考音"的种子，到成品里反倒离上一段最远。
+    """
+    import clean_audio as ca
+    t = tempo_for(gi)
+    work = y
+    if abs(t - 1.0) > 1e-3:
+        tmp_in = base.AUD / "_regen_in.wav"
+        tmp_out = base.AUD / "_regen_tmp.wav"
+        sf.write(str(tmp_in), y, sr, subtype="PCM_16")
+        subprocess.run([ffmpeg(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_in),
+                        "-filter:a", f"atempo={t}", "-ar", str(ca.SR), "-ac", "1", str(tmp_out)],
+                       check=True)
+        work, sr = sf.read(str(tmp_out), dtype="float32")
+        tmp_in.unlink(missing_ok=True)
+        tmp_out.unlink(missing_ok=True)
+        if work.ndim > 1:
+            work = work.mean(1)
+    a0, b0 = ca.speech_edges(work)
+    work, _n = ca.squash_pauses(work[a0:b0], 0.55, 0.45)
+    return work
+
+
+def f0_curve(y, sr, win=10.0):
+    """10 秒窗逐段 pyin 中位 → (整段中位, 逐窗曲线)。"""
+    n = max(1, int(win * sr))
+    vals = []
+    for a in range(0, len(y), n):
+        seg = y[a:a + n]
+        if len(seg) < sr // 2:
+            continue
+        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
+        f = f[~np.isnan(f)]
+        if len(f):
+            vals.append(float(np.median(f)))
+    return (float(np.median(vals)) if vals else float("nan")), vals
+
+
+def f0_whole(path):
+    y, sr = sf.read(str(path), dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(1)
+    f, _ = f0_curve(y, sr)
+    return f
+
+
+def seam_cos(a, sa, b, sb, sec=2.5):
+    """上一段尾 sec 秒 vs 这一段头 sec 秒的 MFCC 余弦（和 check_voice_joint 同一套）。"""
+    from check_voice_joint import cos as jcos, mfcc_emb as jemb
+    n = int(sec * sa)
+    m = int(sec * sb)
+    try:
+        return jcos(jemb(a[-n:], sa), jemb(b[:m], sb))
+    except Exception:
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chunks", default=",".join(str(i) for i in range(8)))
@@ -61,13 +140,25 @@ def main():
                     help="目标基频；默认用参考音实测值")
     ap.add_argument("--target-centroid", type=float, default=None,
                     help="目标谱心（默认不参与打分：它随文本变化太大）")
+    ap.add_argument("--target", default=None,
+                    help="auto = 贴「上一段成品的整段 f0」（v34 新增，推荐）；"
+                         "也可以直接给数字。不给就用 --target-f0 / 参考音")
+    ap.add_argument("--post", action="store_true",
+                    help="候选先跑一遍 atempo+裁首尾+压停顿再量 f0/漂移（v34，推荐）："
+                         "raw 的前 20 秒与成品的前 20 秒覆盖的不是同一段文字，"
+                         "实测能差 15Hz，只看 raw 会挑错种子")
+    ap.add_argument("--max-drift", type=float, default=30.0,
+                    help="候选段内 10s 窗极差超过它就重罚（默认 30Hz）")
     ap.add_argument("--no-save", action="store_true", help="不把候选落盘到 audio/cand/")
     a = ap.parse_args()
 
     ref, rsr = sf.read(base.PROMPT, dtype="float32")
     ref_f0, ref_c, ref_l = feats(ref, rsr)
     target_f0 = a.target_f0 if a.target_f0 is not None else ref_f0
-    print(f"参考音 f0={ref_f0:.1f} centroid={ref_c:.0f}  目标 f0={target_f0:.1f}", flush=True)
+    if a.target and a.target != "auto":
+        target_f0 = float(a.target)
+    print(f"参考音 f0={ref_f0:.1f} centroid={ref_c:.0f}  目标 f0={target_f0:.1f}"
+          + ("（--post：量处理后的整段）" if a.post else ""), flush=True)
 
     n_groups = len(base.GROUPS)
     chunks = [int(x) for x in a.chunks.split(",") if int(x) < n_groups]
@@ -82,6 +173,22 @@ def main():
     print("model ready", flush=True)
 
     for gi in chunks:
+        # 「贴上一段」：目标改成上一段**成品**的实测整段 f0（v27/规则 87），
+        # 而不是「离参考音最近」——观众听的是"跟上一段差多少"。
+        tgt = target_f0
+        prev_file = base.AUD / f"chunk_{gi - 1}.wav"
+        if a.target == "auto":
+            if prev_file.exists():
+                tgt = f0_whole(prev_file)
+                print(f"  chunk{gi}: --target auto → 贴上一段 {prev_file.name} 的 f0={tgt:.1f}", flush=True)
+            else:
+                print(f"  chunk{gi}: --target auto 但 {prev_file.name} 不存在，退回参考音 {tgt:.1f}",
+                      flush=True)
+        prev_y = None
+        if prev_file.exists():
+            prev_y, prev_sr = sf.read(str(prev_file), dtype="float32")
+            if prev_y.ndim > 1:
+                prev_y = prev_y.mean(1)
         text = base.chunk_text(gi)
         cands = []
         for seed in [int(x) for x in a.seeds.split(",")]:
@@ -92,11 +199,25 @@ def main():
             y = o.detach().float().cpu().numpy().squeeze()
             f, c, L = feats(y, 48000)
             lc = ltas_corr(L, ref_l)
-            score = abs(f - target_f0) - 30 * (min(lc, 0.98) - 0.98)
+            drift, seam = 0.0, None
+            if a.post:
+                yp = post_process(y, 48000, gi)
+                fp, curve = f0_curve(yp, 48000)
+                f = fp if fp == fp else f
+                drift = (max(curve) - min(curve)) if len(curve) > 1 else 0.0
+                if prev_y is not None:
+                    seam = seam_cos(prev_y, prev_sr, yp, 48000)
+            score = abs(f - tgt) - 30 * (min(lc, 0.98) - 0.98)
+            if drift > a.max_drift:
+                score += 10.0 + (drift - a.max_drift) * 0.5      # 段内漂了：重罚
+            if seam is not None and seam < 0.965:
+                score += (0.965 - seam) * 200                     # 接缝像另一个人：重罚
             if a.target_centroid is not None:
                 score += abs(c - a.target_centroid) / 120.0
             print(f"  chunk{gi} seed={seed:2d} f0={f:6.1f} centroid={c:5.0f} "
-                  f"ltas={lc:.3f} score={score:6.2f}", flush=True)
+                  f"ltas={lc:.3f} 段内极差={drift:5.1f}"
+                  + (f" 接缝余弦={seam:.3f}" if seam is not None else "")
+                  + f" score={score:6.2f}", flush=True)
             if not a.no_save:
                 sf.write(str(cand_dir / f"chunk_{gi}_seed{seed}.wav"), y, 48000, subtype="PCM_16")
             cands.append((score, seed, y, f, c, lc))

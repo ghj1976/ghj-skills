@@ -58,12 +58,42 @@ def corr(a, b):
 
 
 def f0_median(path, sec=20):
+    """前 sec 秒的基频中位数。**保留只为兼容**：v34 起判据改用整段（见 f0_whole）。"""
     y, sr = sf.read(str(path), dtype="float32")
     if y.ndim > 1:
         y = y.mean(1)
-    f = librosa.pyin(y[:min(len(y), sr * sec)], fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
+    f = librosa.pyin(y[:min(len(y), int(sr * sec))], fmin=60, fmax=400, sr=sr,
+                     frame_length=2048)[0]
     f = f[~np.isnan(f)]
     return float(np.median(f)) if len(f) else float("nan"), len(y) / sr
+
+
+def f0_whole(path, win=10.0):
+    """整段的基频中位数 + 逐窗曲线。v34 的判据口径：**观众听的是整段，不是前 20 秒**。
+
+    实测（本片 4 段成品）：前 20 秒 249.2 / 254.3 / 251.4 / 242.8（极差 11.5Hz，两个门禁都 PASS），
+    整段 245.6 / 254.3 / 248.5 / 271.0（极差 25.3Hz），而 chunk_3 的 10 秒窗是
+    238 → 250 → 275 → 284 → 284 → 276（段内极差 45.8Hz）。成片最后 26 秒实测 289Hz，
+    比全片高 33Hz——前 20 秒那个数字把它完全藏住了。
+
+    逐窗量而不是整段一次 pyin：整段一次更容易被长停顿/低能量段带偏，也慢。
+    """
+    y, sr = sf.read(str(path), dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(1)
+    n = int(win * sr)
+    vals = []
+    for a in range(0, len(y), n):
+        seg = y[a:a + n]
+        if len(seg) < sr:                     # 尾巴不足 1 秒不要
+            continue
+        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
+        f = f[~np.isnan(f)]
+        if len(f):
+            vals.append(float(np.median(f)))
+    if not vals:
+        return float("nan"), []
+    return float(np.median(vals)), vals
 
 
 def mfcc_emb(path):
@@ -104,7 +134,23 @@ def main():
     ap.add_argument("--f0-tol", type=float, default=0.08, help="基频允许偏离参考的百分比（默认 0.08）")
     ap.add_argument("--spread", type=float, default=18.0, help="段间基频极差上限 Hz（默认 18）")
     ap.add_argument("--mfcc-min", type=float, default=0.985, help="与参考的 MFCC 相似度下限（默认 0.985）")
+    ap.add_argument("--f0-window", type=float, default=0.0,
+                    help="0 = 判据用整段 f0（v34 起的默认口径）；>0 = 只用前 N 秒（旧口径，仅对照）")
     a = ap.parse_args()
+
+    def measure(p):
+        """返回 (判据用的 f0, 前 20 秒的 f0, 时长, 逐窗曲线)。
+
+        v34：判据改成整段。原因是前 20 秒会**系统性地藏住段内漂移**——
+        本片 chunk_3 前 20 秒 242.8Hz（在带内），整段 271.0Hz，成片最后 26 秒 289Hz。
+        两个门禁当时都 PASS，观众听到的却是"后面变尖了"。
+        """
+        all_f0, curve = f0_whole(p)
+        f20, dur = f0_median(p)
+        if a.f0_window > 0:
+            fwb, _ = f0_median(p, a.f0_window)
+            return fwb, f20, dur, curve
+        return all_f0, f20, dur, curve
 
     ref = Path(a.ref) if a.ref else None
     if ref is None:
@@ -113,9 +159,10 @@ def main():
     if not ref.exists():
         raise SystemExit(f"找不到参考音频：{ref}")
     ref_l = ltas(ref)
-    ref_f0, _ = f0_median(ref)
+    ref_f0, _f20, _, _c = measure(ref)
     ref_m = mfcc_emb(ref)
-    print(f"参考音 {ref}  f0={ref_f0:.1f}Hz")
+    print(f"参考音 {ref}  f0={ref_f0:.1f}Hz"
+          f"（口径：{'整段' if a.f0_window <= 0 else f'前 {a.f0_window:g}s'}）")
 
     beats = script_data.flatten()
     chunks = sorted(AUD.glob("chunk_*.wav"))
@@ -137,7 +184,8 @@ def main():
     groups = _G or [(i * 2, min(i * 2 + 1, len(script_data.SCENES) - 1))
                     for i in range(len(chunks))]
     for i, c in enumerate(chunks):
-        f0, dur = f0_median(c)
+        f0, f20, dur, curve = measure(c)
+        drift = (max(curve) - min(curve)) if len(curve) > 1 else 0.0
         lo_s, hi_s = groups[i] if i < len(groups) else (i * 2, i * 2 + 1)
         n = sum(len(b["text"]) for b in beats if lo_s <= b["scene"] <= hi_s)
         cps = n / dur if dur else 0
@@ -154,6 +202,15 @@ def main():
             bad.append("说话人")
         if not (lo <= f0 <= hi):
             bad.append("音区")
+        if abs(f0 - f20) > 10.0:
+            warn.append(f"整段 f0={f0:.1f} 与前 20 秒 f20={f20:.1f} 差 {f0 - f20:+.1f}Hz："
+                        f"这一段音高在段内漂了，别拿前 20 秒的数字当结论")
+        # 门槛 25 / 40 的来历：口播的章尾降调本身就能让 10 秒窗极差到 28–29Hz
+        # （本片 chunk_1/2 实测），>40Hz 才是真的段内漂移（本片 chunk_3 45.8）。
+        if drift > 40.0:
+            bad.append("段内漂移")
+        elif drift > 25.0:
+            warn.append(f"段内 10s 窗极差 {drift:.1f}Hz（>25）：听一下后半截是不是变尖了")
 
         y, _sr = sf.read(str(c), dtype="float32")
         if y.ndim > 1:
@@ -164,11 +221,12 @@ def main():
         sil = float((db < -45).mean())
 
         line = (f"chunk {i}: {dur:6.2f}s  cps={cps:4.2f}  silence={sil:.0%}  "
-                f"f0={f0:6.1f}Hz  LTAS={r:.3f}  MFCC={sim:.3f}")
+                f"f0={f0:6.1f}Hz（前20s {f20:6.1f}）  段内极差={drift:5.1f}  "
+                f"LTAS={r:.3f}  MFCC={sim:.3f}")
         if base_dir:
             b = base_dir / c.name
             if b.exists():
-                bf0, _ = f0_median(b)
+                bf0, _, _, _ = measure(b)
                 bsim = cos(mfcc_emb(b), mfcc_emb(c))
                 line += f"  | 上一版 f0={bf0:6.1f}Hz Δ={f0 - bf0:+5.1f}Hz 相似={bsim:.3f}"
                 if bsim < 0.99:

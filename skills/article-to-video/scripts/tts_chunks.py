@@ -22,6 +22,7 @@ from pathlib import Path
 
 import soundfile as sf
 import torch
+import numpy as np
 
 from voxcpm import VoxCPM
 
@@ -91,22 +92,37 @@ def voice_seed(meta):
 SEED, SEED_SRC = voice_seed(META)
 
 
-def f0_report(path):
-    """段末立刻量一次基频并打出来——门禁前移，避免"全跑完才发现音区不对"。"""
+def f0_report(path, win=10.0):
+    """段末立刻量一次基频（**整段**，不是前 20 秒），并把 10 秒窗曲线一起打出来。
+
+    v34 改口径的原因：前 20 秒会系统性藏住段内漂移。实测本片 chunk_3 前 20 秒 242.8Hz
+    （看着完全合格），整段 271.0Hz，10 秒窗一路 238 → 250 → 275 → 284 → 284 → 276；
+    成片最后 26 秒实测 289Hz。旧版 `f0_report` 只看前 20 秒，所以当时打了 ok，
+    整片渲完才发现收尾那一章比前面高 33Hz。
+
+    返回 (整段 f0, 前 20 秒 f0, 逐窗曲线)；量不出来返回 (None, None, [])。
+    """
     try:
         import librosa
         import numpy as np
         y, sr = sf.read(str(path), dtype="float32")
         if y.ndim > 1:
             y = y.mean(1)
-        f = librosa.pyin(y[:min(len(y), sr * 20)], fmin=60, fmax=400,
-                         sr=sr, frame_length=2048)[0]
-        f = f[~np.isnan(f)]
-        if not len(f):
-            return None
-        return float(np.median(f))
+
+        def med(seg):
+            f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
+            f = f[~np.isnan(f)]
+            return float(np.median(f)) if len(f) else float("nan")
+
+        n = max(1, int(win * sr))
+        curve = [med(y[a:a + n]) for a in range(0, len(y), n)
+                 if len(y[a:a + n]) >= sr // 2]
+        curve = [c for c in curve if c == c]
+        if not curve:
+            return None, None, []
+        return float(np.median(curve)), med(y[:min(len(y), sr * 20)]), curve
     except Exception:
-        return None
+        return None, None, []
 
 
 def chunk_text(gi):
@@ -147,7 +163,7 @@ def main():
         raise SystemExit("缺少 PROMPT_TEXT：voice.json 没有 prompt_text，也没设环境变量")
     print(f"voice={VOICE} tempo={TEMPO} seed={SEED}（{SEED_SRC}）\n"
           f"  prompt={PROMPT}\n  reference={REFERENCE}", flush=True)
-    ref_f0 = f0_report(PROMPT)
+    ref_f0, _ref20, _refc = f0_report(PROMPT)
     if ref_f0:
         print(f"  参考音 f0={ref_f0:.1f}Hz（写进 voice.json 的 preferred_seed 就是按它挑的）",
               flush=True)
@@ -157,6 +173,7 @@ def main():
         prompt_text=PROMPT_TEXT, prompt_wav_path=PROMPT, reference_wav_path=REFERENCE)
     print("模型已加载", flush=True)
 
+    done = []          # [(gi, 整段 f0)]：后段要跟"已经出来的段"比，而不是只跟参考音比
     for gi in range(len(GROUPS)):
         if gi % a.of != a.part:
             continue
@@ -177,14 +194,30 @@ def main():
               f"gen={time.time()-t:.0f}s", flush=True)
         if abs(TEMPO - 1.0) > 1e-3:
             apply_tempo(out)
-        f0 = f0_report(out)
-        if f0 and ref_f0:
-            dev = (f0 - ref_f0) / ref_f0
-            flag = "ok" if abs(dev) <= 0.08 else "FAIL 音区"
-            print(f"  chunk {gi} f0={f0:.1f}Hz（参考 {ref_f0:.1f}，偏差 {dev:+.1%}）{flag}"
-                  + ("" if abs(dev) <= 0.08 else
-                     f" → python regen_chunk2.py --chunks {gi} --seeds "
-                     f"{','.join(str(x) for x in (22, 20, 21, 23) if x != SEED)}"), flush=True)
+        f0, f20, curve = f0_report(out)
+        if f0:
+            dev = (f0 - ref_f0) / ref_f0 if ref_f0 else 0.0
+            drift = (max(curve) - min(curve)) if len(curve) > 1 else 0.0
+            peer = float(np.median([v for _, v in done])) if done else None
+            bad = []
+            if ref_f0 and abs(dev) > 0.08:
+                bad.append(f"音区（vs 参考 {dev:+.1%}）")
+            if drift > 30.0:
+                bad.append(f"段内漂移 {drift:.0f}Hz")
+            if peer is not None and abs(f0 - peer) > 12.0:
+                bad.append(f"跟已出的段差 {f0 - peer:+.1f}Hz")
+            print(f"  chunk {gi} 整段 f0={f0:.1f}Hz（前20s {f20:.1f}）"
+                  f" 段内极差={drift:.1f}Hz  窗:{' '.join(f'{c:.0f}' for c in curve)}"
+                  + (f"  参考 {ref_f0:.1f}（{dev:+.1%}）" if ref_f0 else ""), flush=True)
+            if bad:
+                seeds = ",".join(str(x) for x in (22, 20, 21, 23) if x != SEED)
+                cmd = f"python regen_chunk2.py --chunks {gi} --seeds {seeds} --post"
+                if peer is not None:
+                    cmd += f" --target {peer:.0f}"
+                print(f"  << FAIL：{'；'.join(bad)} → {cmd}", flush=True)
+            else:
+                print("  << ok", flush=True)
+            done.append((gi, f0))
 
 
 if __name__ == "__main__":
