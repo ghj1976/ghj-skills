@@ -119,7 +119,7 @@ def main():
             y, sr = load(p)
             f0, curve = f0_of(y, sr, a.win)
             f20 = f0_first(y, sr)
-            rows.append({"name": p.name, "f0": f0, "f20": f20,
+            rows.append({"name": p.name, "f0": f0, "f20": f20, "chunk": i,
                          "drift": (max(curve) - min(curve)) if curve else 0.0,
                          "curve": curve, "dur": len(y) / sr})
     else:
@@ -153,6 +153,8 @@ def main():
     for r in rows:
         curve = " ".join(f"{v:.0f}" for v in r["curve"])
         ck = ("chunk_" + str(r["chunk"])) if r.get("chunk") is not None else "-"
+        if a.chunks:
+            ck = "-"
         print(f"{r['name']:<16}{ck:>6}{r['dur']:6.1f}s{r['f0']:>9.1f}{r['f20']:>9.1f}"
               f"{r['drift']:>8.1f}Hz   {curve}")
 
