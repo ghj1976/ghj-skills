@@ -21,12 +21,13 @@
 退出码：0 = 没有需要挪的；1 = 仍有（--fix 前）
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
+
+from skill_common import (db_track, load_timeline, load_wav, save_timeline,
+                          silence_ends, speak_units)
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
@@ -34,54 +35,6 @@ OUT = BASE / "out"
 WIN = 0.02
 TARGET = 6.0
 OK_LO, OK_HI = 4.3, 7.2
-
-
-def db_track(path):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    n = int(len(y) / sr / WIN)
-    db = 20 * np.log10(np.sqrt(np.mean(y[:n * int(sr * WIN)].reshape(n, int(sr * WIN)) ** 2, 1))
-                       + 1e-12)
-    return db
-
-
-def silence_ends(db, quiet=-45.0, min_len=0.10):
-    q = db < quiet
-    need = max(2, int(min_len / WIN))
-    ends, i, n = [], 0, len(q)
-    while i < n:
-        if q[i]:
-            j = i
-            while j < n and q[j]:
-                j += 1
-            if j - i >= need and j < n:
-                ends.append(round(j * WIN, 3))
-            i = j
-        else:
-            i += 1
-    return ends
-
-
-def sync_scenes(tl):
-    """拍边界挪过之后，场景边界跟着走（v35 补）。
-
-    实测踩到的坑：`fix_sync.py` 把 `01_00` 从 22.27 挪到 21.08（真实开口），
-    但 `scenes[1].start` 还停在 22.27——`check_audio` 拿"场景起点"比"实际开口"，
-    报 PASS（22.27 vs 22.24，差 0.03），而章节标签/黑场其实比第一拍晚 1.19 秒，
-    正好落在句子中间。凡是按拍改时间（`fix_sync` / `check_cuts --fix` / `fix_cps`），
-    写完 timeline 之前都要调一次它。
-    """
-    by = {}
-    for b in tl.get("beats", []):
-        by.setdefault(b.get("scene"), []).append(b)
-    for s in tl.get("scenes", []):
-        bl = by.get(s.get("index"))
-        if not bl:
-            continue
-        s["start"] = round(bl[0]["start"], 4)
-        s["end"] = round(bl[-1]["end"], 4)
-    return tl
 
 
 def main():
@@ -96,15 +49,10 @@ def main():
     ap.add_argument("--rounds", type=int, default=6, help="最多修几处（每修一处重算一次）")
     a = ap.parse_args()
 
-    tl = json.loads(Path(a.timeline).read_text(encoding="utf-8"))
+    tl = load_timeline(a.timeline)
     beats = tl["beats"]
-    db = db_track(a.narration)
+    db = db_track(*load_wav(a.narration))
     ends = [e for e in silence_ends(db) if 1.0 < e < len(db) * WIN - 0.3]
-    try:
-        from check_sync import speak_units
-    except Exception:                       # noqa: BLE001
-        def speak_units(t):
-            return max(1, len(t))
 
     last_speech = tl.get("duration", len(db) * WIN)
     voiced = np.where(db > -38)[0]
@@ -173,15 +121,7 @@ def main():
         print("\nRESULT: FAIL —— 加 --fix 写回（之后要重渲画面）")
         return 1
 
-    sync_scenes(tl)
-    Path(a.timeline).write_text(json.dumps(tl, ensure_ascii=False, indent=2), encoding="utf-8")
-    try:
-        import build_audio_utils as ba
-        ba.write_srt(tl)
-        ba.write_script(tl)
-        print("  已写回 subtitles.srt / 解说稿.md")
-    except Exception as e:                  # noqa: BLE001
-        print(f"  [warn] srt/解说稿 没重写：{e}")
+    save_timeline(tl, a.timeline)
 
     # 剩余的越界（挪不动的那几处：这一句本身就说得很赶，前面没有更早的开口）
     left = [(b["id"], b["start"], cps(i)) for i, b in enumerate(beats)

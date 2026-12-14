@@ -18,6 +18,8 @@ import re
 import sys
 from pathlib import Path
 
+from skill_common import exit_code
+
 # 平台允许的符号（中英文两套都收，避免“全角冒号能过、半角过不了”这种冤案）
 ALLOWED_PUNCT = set("《》“”‘’\"'：:＋+？?％%℃")
 
@@ -112,8 +114,7 @@ def main():
     print(f"\n{passed}/{len(results)} PASS")
     if passed != len(results):
         print("FAIL：改完重跑；标题过不了，视频做得再好也发不出去")
-        return 1
-    return 0
+    return exit_code(passed == len(results))
 
 
 if __name__ == "__main__":

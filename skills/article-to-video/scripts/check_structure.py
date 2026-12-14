@@ -46,14 +46,15 @@ v36 补的第五项：**叙事顺序也要写在结构卡上**（这条不是"�
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
-import script_data  # noqa: E402
+from skill_common import load_script, load_timeline, report  # noqa: E402
+
+script_data = load_script(BASE)
 
 CPS = 5.9                      # 没有 timeline 时按这个估章时长
 NUM = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6,
@@ -384,10 +385,7 @@ def main():
 
     scenes = smod.SCENES
     beats = smod.flatten()
-    tl = None
-    p = BASE / "out" / "timeline.json"
-    if p.exists():
-        tl = json.loads(p.read_text(encoding="utf-8"))
+    tl = load_timeline(BASE / "out" / "timeline.json", required=False)
     secs, src = chapter_secs(scenes, tl)
 
     struct = getattr(smod, "STRUCTURE", None)
@@ -479,15 +477,9 @@ def main():
     #    --card 时不看 beat，专给「写 beat 之前」用；缺字段直接 FAIL
     check_card_design(struct, chs, fails, warns, a.card)
 
-    for w in warns:
-        print(f"[warn] {w}")
-    for f in fails:
-        print(f"[FAIL] {f}")
-    if fails:
-        print(f"\nRESULT: FAIL（{len(fails)} 项）—— 先改结构卡，再动 beat/配音")
-        return 1
-    print(f"RESULT: PASS（{len(warns)} 个提醒）")
-    return 0
+    return report(fails, warns, fail_lead="\n",
+                  fail_fmt="FAIL（{f} 项）—— 先改结构卡，再动 beat/配音",
+                  pass_fmt="PASS（{w} 个提醒）")
 
 
 if __name__ == "__main__":

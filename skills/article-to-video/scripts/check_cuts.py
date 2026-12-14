@@ -33,12 +33,13 @@ v18 补了第二种形态：**切点晚半句**。切点确实在静音之后，
 退出码：0 = 全部切点都在静音后；1 = 有切点落在语音里（--fix 前）
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
+
+from skill_common import (db_track, load_timeline, load_wav, save_timeline,
+                          silence_ends, silence_gaps)
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
@@ -50,77 +51,10 @@ TARGET = 6.0        # 目标字/秒（只是用来挑候选，不判 FAIL）
 OK_LO, OK_HI = 4.3, 7.2
 
 
-def db_track(path, win=WIN):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    n = int(len(y) / sr / win)
-    db = 20 * np.log10(np.sqrt(np.mean(y[:n * int(sr * win)].reshape(n, int(sr * win)) ** 2, 1))
-                       + 1e-12)
-    return db, win
-
-
-def silence_ends(db, win, quiet_db, min_len=0.10):
-    """静音段结束的时刻（= 真正的开口）。"""
-    q = db < quiet_db
-    need = max(2, int(min_len / win))
-    ends, i, n = [], 0, len(q)
-    while i < n:
-        if q[i]:
-            j = i
-            while j < n and q[j]:
-                j += 1
-            if j - i >= need and j < n:
-                ends.append(round(j * win, 3))
-            i = j
-        else:
-            i += 1
-    return ends
-
-
-def silence_gaps(db, win, quiet_db, min_len=0.10):
-    """静音段 (start, end, dur)：句间停顿和词间停顿都在里面，后面按 dur 区分。"""
-    q = db < quiet_db
-    need = max(2, int(min_len / win))
-    gaps, i, n = [], 0, len(q)
-    while i < n:
-        if q[i]:
-            j = i
-            while j < n and q[j]:
-                j += 1
-            if j - i >= need:
-                gaps.append((i * win, j * win, (j - i) * win))
-            i = j
-        else:
-            i += 1
-    return gaps
-
-
 def level(db, win, t0, t1):
     a, b = int(t0 / win), int(t1 / win)
     a, b = max(0, a), min(len(db), b)
     return float(np.mean(db[a:b])) if b > a else -120.0
-
-
-def sync_scenes(tl):
-    """拍边界挪过之后，场景边界跟着走（v35 补）。
-
-    实测踩到的坑：`fix_sync.py` 把 `01_00` 从 22.27 挪到 21.08（真实开口），
-    但 `scenes[1].start` 还停在 22.27——`check_audio` 拿"场景起点"比"实际开口"，
-    报 PASS（22.27 vs 22.24，差 0.03），而章节标签/黑场其实比第一拍晚 1.19 秒，
-    正好落在句子中间。凡是按拍改时间（`fix_sync` / `check_cuts --fix` / `fix_cps`），
-    写完 timeline 之前都要调一次它。
-    """
-    by = {}
-    for b in tl.get("beats", []):
-        by.setdefault(b.get("scene"), []).append(b)
-    for s in tl.get("scenes", []):
-        bl = by.get(s.get("index"))
-        if not bl:
-            continue
-        s["start"] = round(bl[0]["start"], 4)
-        s["end"] = round(bl[-1]["end"], 4)
-    return tl
 
 
 def main():
@@ -137,9 +71,10 @@ def main():
     ap.add_argument("--no-phrase", action="store_true", help="跳过“晚半句”检查")
     a = ap.parse_args()
 
-    tl = json.loads(Path(a.timeline).read_text(encoding="utf-8"))
+    tl = load_timeline(a.timeline)
     beats = tl["beats"]
-    db, win = db_track(a.narration)
+    db = db_track(*load_wav(a.narration))
+    win = WIN
     ends = silence_ends(db, win, -45.0)
 
     print(f"{len(beats)} 个 beat / {tl['duration']:.1f}s / 静音后开口 {len(ends)} 个\n")
@@ -246,15 +181,7 @@ def main():
         moved += 1
         print(f"  fixed {bid}: {t:.2f} → {best:.2f}")
 
-    sync_scenes(tl)
-    Path(a.timeline).write_text(json.dumps(tl, ensure_ascii=False, indent=2), encoding="utf-8")
-    try:
-        import build_audio_utils as ba
-        ba.write_srt(tl)
-        ba.write_script(tl)
-        print("  已写回 subtitles.srt / 解说稿.md")
-    except Exception as e:                      # noqa: BLE001
-        print(f"  [warn] srt/解说稿 没重写：{e}")
+    save_timeline(tl, a.timeline)
     print(f"\nRESULT: fixed {moved} 个切点 —— 记得重渲一遍画面（render.py parallel 6，约 3 分钟）")
     return 0
 

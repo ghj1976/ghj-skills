@@ -40,68 +40,19 @@ import os
 import sys
 from pathlib import Path
 
-import librosa
 import numpy as np
-import soundfile as sf
+
+from skill_common import (cos, f0_first, f0_windows, load_script, load_wav,
+                          mfcc_emb_audio, report)
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
-import script_data  # noqa: E402
+script_data = load_script(BASE)
 
-SR_TARGET = 16000
 EDGE_SEC = 2.5          # 接缝窗口：耳朵听到"接上"的就是这一小段
 CONTEXT_SEC = 6.0       # 上下文窗口：内容差异被平均掉，更接近"是不是同一个人"
 # 两个都打出来：2.5s 在门槛上抖（同一个交界实测 0.963~0.978，取决于接缝那半句的词），
 # 6s 更稳（同一个交界 0.983~0.993）。判据看 2.5s，读数时对照 6s。
-
-
-def load(path):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    return y, sr
-
-
-def f0_median(path, sec=20):
-    """前 sec 秒的 pyin 中位数。**只为兼容保留**：v34 起判据用 f0_whole（整段）。"""
-    y, sr = load(path)
-    f = librosa.pyin(y[:min(len(y), sr * sec)], fmin=60, fmax=400,
-                     sr=sr, frame_length=2048)[0]
-    f = f[~np.isnan(f)]
-    return float(np.median(f)) if len(f) else float("nan"), len(y) / sr
-
-
-def f0_whole(path, win=10.0):
-    """整段 f0：10 秒窗逐段取中位再取中位。和 check_voice.py 同一套口径（v34）。
-
-    为什么不用前 20 秒：本片 chunk_3 前 20 秒 242.8Hz、整段 271.0Hz，
-    相邻段的 Δf0 也因此被算成 -8.6Hz（其实是 -25Hz 以上），
-    正好卡在 ±10Hz 的门槛内——这就是"每段都合格、成片后半截换人"的漏点。
-    """
-    y, sr = load(path)
-    n = int(win * sr)
-    vals = []
-    for a in range(0, len(y), n):
-        seg = y[a:a + n]
-        if len(seg) < sr:
-            continue
-        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
-        f = f[~np.isnan(f)]
-        if len(f):
-            vals.append(float(np.median(f)))
-    return (float(np.median(vals)) if vals else float("nan")), len(y) / sr
-
-
-def mfcc_emb(y, sr):
-    y = librosa.resample(y.astype("float32"), orig_sr=sr, target_sr=SR_TARGET)
-    m = librosa.feature.mfcc(y=y, sr=SR_TARGET, n_mfcc=20)
-    return np.concatenate([m.mean(1), m.std(1)])
-
-
-def cos(a, b):
-    a = a - a.mean()
-    b = b - b.mean()
-    return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
 
 
 def chunk_chars(groups):
@@ -163,9 +114,11 @@ def main():
 
     rows = []
     for i, f in enumerate(files):
-        f0, dur = f0_whole(f)
+        y, sr = load_wav(f)
+        f0, _curve = f0_windows(y, sr, min_tail=1.0)
         stem = Path(f).stem
-        f20, _ = f0_median(f)
+        f20 = f0_first(y, sr)
+        dur = len(y) / sr
         rows.append({"i": i, "file": Path(f).name, "f0": f0, "dur": dur,
                      "f20": f20,
                      "cps": (chars.get(i, 0) / dur) if dur else float("nan"),
@@ -181,12 +134,12 @@ def main():
         c6 = ""
         if k:
             d = f"{r['f0'] - rows[k - 1]['f0']:+.1f}"
-            ya, sra = load(files[k - 1])
-            yb, srb = load(files[k])
+            ya, sra = load_wav(files[k - 1])
+            yb, srb = load_wav(files[k])
             n_a, n_b = int(EDGE_SEC * sra), int(EDGE_SEC * srb)
-            c = f"{cos(mfcc_emb(ya[-n_a:], sra), mfcc_emb(yb[:n_b], srb)):.3f}"
+            c = f"{cos(mfcc_emb_audio(ya[-n_a:], sra), mfcc_emb_audio(yb[:n_b], srb)):.3f}"
             m_a, m_b = int(CONTEXT_SEC * sra), int(CONTEXT_SEC * srb)
-            c6 = f"{cos(mfcc_emb(ya[-m_a:], sra), mfcc_emb(yb[:m_b], srb)):.3f}"
+            c6 = f"{cos(mfcc_emb_audio(ya[-m_a:], sra), mfcc_emb_audio(yb[:m_b], srb)):.3f}"
         print(f"{r['i']:<3}{r['file']:<10}{r['f0']:>8.1f}{r['f20']:>9.1f}{r['cps']:>7.2f}"
               f"{r['tempo']:>8.3f}{d:>10}{c:>9}{c6:>8}")
 
@@ -195,10 +148,10 @@ def main():
         if not k:
             continue
         d = r["f0"] - rows[k - 1]["f0"]
-        ya, sra = load(files[k - 1])
-        yb, srb = load(files[k])
-        c = cos(mfcc_emb(ya[-int(EDGE_SEC * sra):], sra),
-                mfcc_emb(yb[:int(EDGE_SEC * srb)], srb))
+        ya, sra = load_wav(files[k - 1])
+        yb, srb = load_wav(files[k])
+        c = cos(mfcc_emb_audio(ya[-int(EDGE_SEC * sra):], sra),
+                mfcc_emb_audio(yb[:int(EDGE_SEC * srb)], srb))
         if abs(d) > a.max_f0_jump:
             fails.append(f"chunk_{k-1} → chunk_{k}：f0 差 {d:+.1f}Hz（>±{a.max_f0_jump:.0f}），"
                          f"观众会听到换了个人。按「贴上一段」重挑种子，"
@@ -206,8 +159,8 @@ def main():
         elif abs(d) > a.warn_f0_jump:
             warns.append(f"chunk_{k-1} → chunk_{k}：f0 差 {d:+.1f}Hz（>±{a.warn_f0_jump:.0f}），"
                          f"先听一下这一处")
-        c6 = cos(mfcc_emb(ya[-int(CONTEXT_SEC * sra):], sra),
-                 mfcc_emb(yb[:int(CONTEXT_SEC * srb)], srb))
+        c6 = cos(mfcc_emb_audio(ya[-int(CONTEXT_SEC * sra):], sra),
+                 mfcc_emb_audio(yb[:int(CONTEXT_SEC * srb)], srb))
         if c < a.min_cos:
             fails.append(f"chunk_{k-1} 尾 → chunk_{k} 头 的音色余弦 {c:.3f}（<{a.min_cos}）："
                          f"这一段听着不是同一个人，换种子重配 chunk_{k}")
@@ -232,13 +185,8 @@ def main():
         if spread > a.spread:
             fails.append(f"段间极差 {spread:.1f}Hz > {a.spread:.0f}Hz")
 
-    for w in warns:
-        print("[warn]", w)
-    for f in fails:
-        print("[FAIL]", f)
-    print()
-    print("RESULT:", "PASS" if not fails else f"FAIL（{len(fails)} 项）")
-    return 0 if not fails else 1
+    return report(fails, warns, fail_lead="\n", pass_lead="\n",
+                  fail_fmt="FAIL（{f} 项）")
 
 
 if __name__ == "__main__":

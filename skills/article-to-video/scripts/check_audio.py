@@ -11,29 +11,19 @@
 用法：python check_audio.py [--mix out/audio_mix.wav] [--tl out/timeline.json]
 """
 import argparse
-import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 
 from ffmpeg_path import ffmpeg
+from skill_common import db_track, load_timeline, load_wav, report, silence_runs
 
 BASE = Path(__file__).resolve().parent
 SR = 48000
 WIN = int(0.02 * SR)
-
-
-def load_dB(path):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    n = len(y) // WIN
-    db = 20 * np.log10(np.sqrt(np.mean(y[:n * WIN].reshape(n, WIN) ** 2, 1)) + 1e-12)
-    return y, sr, db
 
 
 def first_speech(db, thresh=-35.0, sustain=5):
@@ -52,22 +42,6 @@ def last_speech(db, thresh=-35.0, sustain=5):
     return len(db) * 0.02
 
 
-def silence_runs(db, thresh=-45.0, min_len=0.12):
-    q = db < thresh
-    runs, i, n = [], 0, len(q)
-    while i < n:
-        if q[i]:
-            j = i
-            while j < n and q[j]:
-                j += 1
-            if (j - i) * 0.02 >= min_len:
-                runs.append((i * 0.02, (j - i) * 0.02))
-            i = j
-        else:
-            i += 1
-    return runs
-
-
 def loudness(path):
     r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", str(path),
                         "-af", "ebur128=peak=true", "-f", "null", "-"],
@@ -83,7 +57,7 @@ def main():
     ap.add_argument("--tl", default=str(BASE / "out" / "timeline.json"))
     a = ap.parse_args()
 
-    tl = json.loads(Path(a.tl).read_text(encoding="utf-8"))
+    tl = load_timeline(a.tl)
     sound = tl.get("sound") or []
     # 相邻的纯听段要合并成一个区间（01_02+01_03 是一段连续 7.5 秒原声被切成两拍），
     # 不合并的话，被判成"一个 7.8 秒的长停顿"，两段各自都对不上。
@@ -98,10 +72,15 @@ def main():
             holds.append((h_a, h_b))
     intro_room = any(abs(e["start"]) < 0.05 for e in sound)
 
-    y, sr, db = load_dB(a.mix)
+    y, sr = load_wav(a.mix)
+    db = db_track(y, sr)
     # 停顿/开口要看纯人声：音乐铺底会把 −45dB 的静音填满，mix 上量不出来
     nar = Path(a.mix).with_name("narration.wav")
-    ny, nsr, ndb = load_dB(nar) if nar.exists() else (y, sr, db)
+    if nar.exists():
+        ny, nsr = load_wav(nar)
+        ndb = db_track(ny, nsr)
+    else:
+        ny, nsr, ndb = y, sr, db
     ok = True
     start = first_speech(ndb)
     end = last_speech(ndb)
@@ -136,7 +115,7 @@ def main():
         ok = False
 
     # 3) 停顿
-    scene_starts = [sc["start"] for sc in json.loads(Path(a.tl).read_text(encoding="utf-8"))["scenes"]]
+    scene_starts = [sc["start"] for sc in tl["scenes"]]
     def near_scene(t, dur=0.0):
         return any(abs(t - s) <= 0.5 or abs(t + dur - s) <= 0.3 for s in scene_starts)
     def in_hold(t, dur):
@@ -183,8 +162,7 @@ def main():
         print("FAIL: 真峰值过高")
         ok = False
 
-    print("RESULT:", "PASS" if ok else "FAIL")
-    return 0 if ok else 1
+    return report([], ok=ok)
 
 
 if __name__ == "__main__":

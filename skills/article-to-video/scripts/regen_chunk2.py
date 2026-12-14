@@ -32,27 +32,7 @@ from voxcpm import VoxCPM
 
 import tts_chunks as base
 from ffmpeg_path import ffmpeg
-
-
-def feats(y, sr):
-    y = y.astype("float32")
-    f = librosa.pyin(y[:min(len(y), sr * 20)], fmin=60, fmax=400,
-                     sr=sr, frame_length=2048)[0]
-    f = f[~np.isnan(f)]
-    c = float(np.mean(librosa.feature.spectral_centroid(y=y, sr=sr)))
-    S = np.abs(librosa.stft(y, n_fft=2048, hop_length=512)) ** 2
-    fr = librosa.fft_frequencies(sr=sr, n_fft=2048)
-    m = (fr >= 80) & (fr <= 7500)
-    s = S[m].mean(1)
-    s = s / (s.sum() + 1e-12)
-    b = np.floor(np.log2(fr[m]) * 3).astype(int)
-    o = np.array([s[b == k].mean() for k in np.unique(b)])
-    return (float(np.median(f)) if len(f) else float("nan")), c, o / o.sum()
-
-
-def ltas_corr(a, b):
-    n = min(len(a), len(b))
-    return float(np.corrcoef(np.log(a[:n] + 1e-12), np.log(b[:n] + 1e-12))[0, 1])
+from skill_common import corr, f0_first, f0_windows, ltas, load_wav
 
 
 # ---------------------------------------------------------------- v34：量「处理后」的整段
@@ -98,32 +78,9 @@ def post_process(y, sr, gi):
     return work
 
 
-def f0_curve(y, sr, win=10.0):
-    """10 秒窗逐段 pyin 中位 → (整段中位, 逐窗曲线)。"""
-    n = max(1, int(win * sr))
-    vals = []
-    for a in range(0, len(y), n):
-        seg = y[a:a + n]
-        if len(seg) < sr // 2:
-            continue
-        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
-        f = f[~np.isnan(f)]
-        if len(f):
-            vals.append(float(np.median(f)))
-    return (float(np.median(vals)) if vals else float("nan")), vals
-
-
-def f0_whole(path):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    f, _ = f0_curve(y, sr)
-    return f
-
-
 def seam_cos(a, sa, b, sb, sec=2.5):
     """上一段尾 sec 秒 vs 这一段头 sec 秒的 MFCC 余弦（和 check_voice_joint 同一套）。"""
-    from check_voice_joint import cos as jcos, mfcc_emb as jemb
+    from skill_common import cos as jcos, mfcc_emb_audio as jemb
     n = int(sec * sa)
     m = int(sec * sb)
     try:
@@ -152,8 +109,10 @@ def main():
     ap.add_argument("--no-save", action="store_true", help="不把候选落盘到 audio/cand/")
     a = ap.parse_args()
 
-    ref, rsr = sf.read(base.PROMPT, dtype="float32")
-    ref_f0, ref_c, ref_l = feats(ref, rsr)
+    ref, rsr = load_wav(base.PROMPT)
+    ref_f0 = f0_first(ref, rsr)
+    ref_c = float(np.mean(librosa.feature.spectral_centroid(y=ref, sr=rsr)))
+    ref_l = ltas(ref, rsr)
     target_f0 = a.target_f0 if a.target_f0 is not None else ref_f0
     if a.target and a.target != "auto":
         target_f0 = float(a.target)
@@ -179,7 +138,7 @@ def main():
         prev_file = base.AUD / f"chunk_{gi - 1}.wav"
         if a.target == "auto":
             if prev_file.exists():
-                tgt = f0_whole(prev_file)
+                tgt, _ = f0_windows(*load_wav(prev_file))
                 print(f"  chunk{gi}: --target auto → 贴上一段 {prev_file.name} 的 f0={tgt:.1f}", flush=True)
             else:
                 print(f"  chunk{gi}: --target auto 但 {prev_file.name} 不存在，退回参考音 {tgt:.1f}",
@@ -197,12 +156,13 @@ def main():
                 target_text=text, prompt_cache=cache,
                 cfg_value=base.CFG, inference_timesteps=base.STEPS)
             y = o.detach().float().cpu().numpy().squeeze()
-            f, c, L = feats(y, 48000)
-            lc = ltas_corr(L, ref_l)
+            f = f0_first(y, 48000)
+            c = float(np.mean(librosa.feature.spectral_centroid(y=y, sr=48000)))
+            lc = corr(ltas(y, 48000), ref_l)
             drift, seam = 0.0, None
             if a.post:
                 yp = post_process(y, 48000, gi)
-                fp, curve = f0_curve(yp, 48000)
+                fp, curve = f0_windows(yp, 48000)
                 f = fp if fp == fp else f
                 drift = (max(curve) - min(curve)) if len(curve) > 1 else 0.0
                 if prev_y is not None:

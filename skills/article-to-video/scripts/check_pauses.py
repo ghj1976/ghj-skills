@@ -24,10 +24,11 @@
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
+
+from skill_common import load_timeline, report, silence_runs
 
 import numpy as np
 import soundfile as sf
@@ -80,21 +81,6 @@ def envelope(wav, hop=0.01, thr=-38.0):
     return e, hop, thr
 
 
-def silence_runs(e, lo, hi, thr):
-    """[lo, hi) 区间里（秒）的静音区段：[(起, 长)]。"""
-    out, start = [], None
-    for i in range(lo, hi):
-        s = e[i] < thr
-        if s and start is None:
-            start = i
-        if not s and start is not None:
-            out.append((start, i - start))
-            start = None
-    if start is not None:
-        out.append((start, hi - start))
-    return out
-
-
 def check_audio(beats, wav, min_gap, fails, warns):
     if not Path(wav).exists():
         raise SystemExit(f"没有 {wav}：先跑 build_audio_cont.py")
@@ -109,10 +95,10 @@ def check_audio(beats, wav, min_gap, fails, warns):
         hi = min(len(e) - 1, int((b["end"] - 0.06) / hop))
         if hi - lo < 10:
             continue
-        runs = silence_runs(e, lo, hi, thr)
-        longest = max((d for _, d in runs), default=0) * hop
+        runs = silence_runs(e, thr, min_len=0, win=hop, lo=lo, hi=hi)
+        longest = max((d for _, d in runs), default=0)
         if longest < min_gap:
-            where = [f"{b['start'] + 0.06 + (s - lo) * hop:.2f}s 处 {d * hop:.2f}s"
+            where = [f"{b['start'] + 0.06 + s:.2f}s 处 {d:.2f}s"
                      for s, d in runs] or ["没有静音"]
             fails.append(
                 f"{b['id']} 这一拍里有句号/分号，但内部最长的缝只有 {longest:.2f}s（<{min_gap:.2f}s）："
@@ -131,7 +117,7 @@ def main():
     ap.add_argument("--no-audio", action="store_true", help="只查文本（配音还没回来时用）")
     a = ap.parse_args()
 
-    tl = json.loads(Path(a.timeline).read_text(encoding="utf-8")) if Path(a.timeline).exists() else None
+    tl = load_timeline(a.timeline, required=False)
     if tl is None:
         raise SystemExit(f"没有 {a.timeline}：先跑 build_audio_cont.py（或 mock_timeline.py）")
     beats = tl["beats"]
@@ -142,12 +128,9 @@ def main():
     if not a.no_audio:
         check_audio(beats, a.wav, a.min_gap, fails, warns)
 
-    for f in fails:
-        print(f"[FAIL] {f}")
-    for w in warns:
-        print(f"[warn] {w}")
-    print(f"\nRESULT: {'PASS' if not fails else 'FAIL'}（{len(fails)} FAIL / {len(warns)} warn）")
-    return 0 if not fails else 1
+    return report(fails, warns, order="fw", fail_lead="\n", pass_lead="\n",
+                  fail_fmt="FAIL（{f} FAIL / {w} warn）",
+                  pass_fmt="PASS（{f} FAIL / {w} warn）")
 
 
 if __name__ == "__main__":

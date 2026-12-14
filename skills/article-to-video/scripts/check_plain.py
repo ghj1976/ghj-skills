@@ -22,10 +22,11 @@
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import importlib.util
 import re
 import sys
 from pathlib import Path
+
+from skill_common import load_script, report
 
 BASE = Path(__file__).resolve().parent
 
@@ -74,13 +75,6 @@ BIG_CN = re.compile(
     r"|一点[一二三四五六七八九])")
 # 题材本身就绕不开的英文（AI 是这条片子的主语，不算行话）
 ALLOW_ENG = {"AI", "APP", "PPT", "OK"}
-
-
-def load_script(path):
-    spec = importlib.util.spec_from_file_location("_plain_target", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def main():
@@ -156,12 +150,8 @@ def main():
             warns.append(f"scene {i}（{sc['label']}）口播 {n} 字 > 240：一章讲太多，"
                          f"观众一次听记不住——砍到一个问句能回答的体量")
 
-    for w in warns:
-        print(f"[warn] {w}")
-    for f in fails:
-        print(f"[FAIL] {f}")
-    print("RESULT:", "PASS" if not fails else "FAIL", f"（{len(warns)} 个提醒）")
-    return 0 if not fails else 1
+    return report(fails, warns, fail_fmt="FAIL （{w} 个提醒）",
+                  pass_fmt="PASS （{w} 个提醒）")
 
 
 if __name__ == "__main__":

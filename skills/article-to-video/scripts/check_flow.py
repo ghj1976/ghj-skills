@@ -37,11 +37,11 @@
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
+
+from skill_common import load_script, load_timeline, report
 
 BASE = Path(__file__).resolve().parent
 CPS = 5.7
@@ -74,13 +74,6 @@ REL_NEAR = re.compile(r"(几天后|几天以后|没几天|当晚|当天夜里|�
                       r"几个月后|几个星期后|两周后|一周后|同一年|这一年)")
 # 报号
 NUM_ORD = re.compile(r"第\s*([一二三四五六七八九十两\d]+)\s*(件|个|条|步|种|笔|层|部分)")
-
-
-def load(path):
-    spec = importlib.util.spec_from_file_location("_flow_target", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def year_of(text):
@@ -129,18 +122,15 @@ def main():
                     help="2–3 分钟的片子里，要求观众新认识的人/机构上限（默认 3）")
     a = ap.parse_args()
 
-    mod = load(a.script)
+    mod = load_script(a.script)
     beats = mod.flatten()
     scenes = mod.SCENES
-    tl = None
-    p = Path(a.timeline)
-    if p.exists():
-        try:
-            tl = json.loads(p.read_text(encoding="utf-8"))
-            if len(tl.get("beats", [])) != len(beats):
-                tl = None        # 时间轴与当前脚本不匹配（改过文案还没重跑），别拿旧时长判
-        except Exception:
-            tl = None
+    try:
+        tl = load_timeline(a.timeline, required=False)
+        if tl is not None and len(tl.get("beats", [])) != len(beats):
+            tl = None        # 时间轴与当前脚本不匹配（改过文案还没重跑），别拿旧时长判
+    except Exception:
+        tl = None
     secs, src = chapter_secs(mod, tl)
     struct = getattr(mod, "STRUCTURE", None) or {}
     chapters = struct.get("chapters") or []
@@ -300,15 +290,9 @@ def main():
                 f"最长那章一定塞了两个问题，最短那章其实只是一句话。"
                 f"观众的原话是「后面讲了好多」，判据是这一行（规则 98）")
 
-    for w in warns:
-        print(f"[warn] {w}")
-    for f in fails:
-        print(f"[FAIL] {f}")
-    if fails:
-        print(f"\nRESULT: FAIL（{len(fails)} 项）—— 先改开场/时间线/报号，再动配音")
-        return 1
-    print("\nRESULT: PASS —— 观众知道这是谁、走到第几步、时间往哪走")
-    return 0
+    return report(fails, warns, fail_lead="\n", pass_lead="\n",
+                  fail_fmt="FAIL（{f} 项）—— 先改开场/时间线/报号，再动配音",
+                  pass_fmt="PASS —— 观众知道这是谁、走到第几步、时间往哪走")
 
 
 if __name__ == "__main__":

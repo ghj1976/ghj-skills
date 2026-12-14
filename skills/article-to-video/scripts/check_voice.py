@@ -22,94 +22,20 @@
   python check_voice.py --f0-tol 0.10 --spread 22     # 放宽（不推荐）
 """
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
 
-import librosa
 import numpy as np
-import soundfile as sf
 
-import script_data
+from skill_common import (corr, cos, f0_median, f0_whole, load_script, load_wav,
+                          ltas, mfcc_emb, report)
 
 BASE = Path(__file__).resolve().parent
 AUD = BASE / "audio"
 VOICE = os.environ.get("VOICE", "q1")
 
-
-def ltas(path):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    S = np.abs(librosa.stft(y, n_fft=2048, hop_length=512)) ** 2
-    freqs = librosa.fft_frequencies(sr=sr, n_fft=2048)
-    m = (freqs >= 80) & (freqs <= 7500)
-    spec = S[m].mean(1)
-    spec = spec / (spec.sum() + 1e-12)
-    bins = np.floor(np.log2(freqs[m]) * 3).astype(int)
-    out = np.array([spec[bins == b].mean() for b in np.unique(bins)])
-    return out / out.sum()
-
-
-def corr(a, b):
-    n = min(len(a), len(b))
-    return float(np.corrcoef(np.log(a[:n] + 1e-12), np.log(b[:n] + 1e-12))[0, 1])
-
-
-def f0_median(path, sec=20):
-    """前 sec 秒的基频中位数。**保留只为兼容**：v34 起判据改用整段（见 f0_whole）。"""
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    f = librosa.pyin(y[:min(len(y), int(sr * sec))], fmin=60, fmax=400, sr=sr,
-                     frame_length=2048)[0]
-    f = f[~np.isnan(f)]
-    return float(np.median(f)) if len(f) else float("nan"), len(y) / sr
-
-
-def f0_whole(path, win=10.0):
-    """整段的基频中位数 + 逐窗曲线。v34 的判据口径：**观众听的是整段，不是前 20 秒**。
-
-    实测（本片 4 段成品）：前 20 秒 249.2 / 254.3 / 251.4 / 242.8（极差 11.5Hz，两个门禁都 PASS），
-    整段 245.6 / 254.3 / 248.5 / 271.0（极差 25.3Hz），而 chunk_3 的 10 秒窗是
-    238 → 250 → 275 → 284 → 284 → 276（段内极差 45.8Hz）。成片最后 26 秒实测 289Hz，
-    比全片高 33Hz——前 20 秒那个数字把它完全藏住了。
-
-    逐窗量而不是整段一次 pyin：整段一次更容易被长停顿/低能量段带偏，也慢。
-    """
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    n = int(win * sr)
-    vals = []
-    for a in range(0, len(y), n):
-        seg = y[a:a + n]
-        if len(seg) < sr:                     # 尾巴不足 1 秒不要
-            continue
-        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
-        f = f[~np.isnan(f)]
-        if len(f):
-            vals.append(float(np.median(f)))
-    if not vals:
-        return float("nan"), []
-    return float(np.median(vals)), vals
-
-
-def mfcc_emb(path):
-    """20 维 MFCC 的均值/标准差 + delta 标准差，说话人层面够用（无需额外模型）。"""
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    y = librosa.resample(y.astype("float32"), orig_sr=sr, target_sr=16000)
-    m = librosa.feature.mfcc(y=y, sr=16000, n_mfcc=20)
-    return np.concatenate([m.mean(1), m.std(1), librosa.feature.delta(m).std(1)])
-
-
-def cos(a, b):
-    a = a - a.mean()
-    b = b - b.mean()
-    return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+script_data = load_script(BASE)
 
 
 def tempo_warnings():
@@ -158,7 +84,8 @@ def main():
         ref = local if local.exists() else BASE / "voices" / VOICE / "prompt_ref.wav"
     if not ref.exists():
         raise SystemExit(f"找不到参考音频：{ref}")
-    ref_l = ltas(ref)
+    ref_y, ref_sr = load_wav(ref)
+    ref_l = ltas(ref_y, ref_sr)
     ref_f0, _f20, _, _c = measure(ref)
     ref_m = mfcc_emb(ref)
     print(f"参考音 {ref}  f0={ref_f0:.1f}Hz"
@@ -189,7 +116,8 @@ def main():
         lo_s, hi_s = groups[i] if i < len(groups) else (i * 2, i * 2 + 1)
         n = sum(len(b["text"]) for b in beats if lo_s <= b["scene"] <= hi_s)
         cps = n / dur if dur else 0
-        r = corr(ltas(c), ref_l)
+        y, _sr = load_wav(c)
+        r = corr(ltas(y, _sr), ref_l)
         sim = cos(ref_m, mfcc_emb(c))
         f0s.append(f0)
 
@@ -212,9 +140,6 @@ def main():
         elif drift > 25.0:
             warn.append(f"段内 10s 窗极差 {drift:.1f}Hz（>25）：听一下后半截是不是变尖了")
 
-        y, _sr = sf.read(str(c), dtype="float32")
-        if y.ndim > 1:
-            y = y.mean(1)
         w = max(1, int(_sr * 0.02))
         nwin = len(y) // w
         db = 20 * np.log10(np.sqrt(np.mean(y[:nwin * w].reshape(nwin, w) ** 2, 1) + 1e-12))
@@ -247,8 +172,7 @@ def main():
         ok = False
     for w in tempo_warnings():
         print(f"WARN  {w}：优先 regen_chunk2.py 换种子/重写句子，别继续 atempo")
-    print("RESULT:", "PASS" if ok else "FAIL")
-    return 0 if ok else 1
+    return report([], ok=ok)
 
 
 if __name__ == "__main__":

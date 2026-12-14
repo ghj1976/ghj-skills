@@ -21,6 +21,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
+from skill_common import report  # noqa: E402
 
 import render  # noqa: E402
 
@@ -76,11 +77,8 @@ def main():
         print(f"{r[0]} {r[1]:8s} 字号{r[2]:3d} 字底{r[3]:4d} 卡顶{r[4]:4d} 间距{r[5]:4d}{flag}")
     print(f"\n{len(rows)} 个镜头带大字，最小间距 {min([r[5] for r in rows], default=0)}px"
           f"（门槛 {a.min_gap}px）")
-    if bad:
-        print(f"RESULT: FAIL —— {len(bad)} 处会压字（按 SKILL.md「大字压到画面上」收字号）")
-        return 1
-    print("RESULT: PASS")
-    return 0
+    return report([], ok=not bad,
+                  fail_fmt=f"FAIL —— {len(bad)} 处会压字（按 SKILL.md「大字压到画面上」收字号）")
 
 
 if __name__ == "__main__":

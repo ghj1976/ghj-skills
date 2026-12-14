@@ -39,9 +39,10 @@ v2 的改法（就是这条片子现在的开场）：**先把"牛"立住，再�
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import importlib.util
 import sys
 from pathlib import Path
+
+from skill_common import load_script, report
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
@@ -54,13 +55,6 @@ except Exception:                      # check_flow 不在时退化成"不查词
     ANCHOR, KNOWN = [], []
 
 MIN_HOOKS = 3
-
-
-def load(path):
-    spec = importlib.util.spec_from_file_location("_hooks_target", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def first_at(beats, words, limit=None):
@@ -78,7 +72,7 @@ def main():
     ap.add_argument("--relaxed", action="store_true", help="只报 WARN，不判 FAIL（老项目）")
     a = ap.parse_args()
 
-    mod = load(a.script)
+    mod = load_script(a.script)
     beats = mod.flatten()
     struct = getattr(mod, "STRUCTURE", None) or {}
     hooks = struct.get("hooks") or []
@@ -191,15 +185,9 @@ def main():
     else:
         print("    没有 ok")
 
-    for w in warns:
-        print(f"[warn] {w}")
-    for f in fails:
-        print(f"[FAIL] {f}")
-    if fails:
-        print(f"\nRESULT: FAIL（{len(fails)} 项）—— 先改开场，再配音（开场一改就要重配）")
-        return 1
-    print("\nRESULT: PASS —— 前 15 秒有分量、有冲突、有反差，梗没被当场否掉")
-    return 0
+    return report(fails, warns, fail_lead="\n", pass_lead="\n",
+                  fail_fmt="FAIL（{f} 项）—— 先改开场，再配音（开场一改就要重配）",
+                  pass_fmt="PASS —— 前 15 秒有分量、有冲突、有反差，梗没被当场否掉")
 
 
 if __name__ == "__main__":

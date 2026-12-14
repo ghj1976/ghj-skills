@@ -27,6 +27,7 @@ import torch
 import torchaudio
 
 from ffmpeg_path import ffmpeg
+from skill_common import f0_first
 
 BASE = Path(__file__).resolve().parent
 
@@ -74,9 +75,8 @@ def words_of(path):
 
 
 def f0_median(y, sr):
-    f = librosa.pyin(y[:min(len(y), sr * 20)], fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
-    f = f[~np.isnan(f)]
-    return round(float(np.median(f)), 1) if len(f) else 0.0
+    f = f0_first(y, sr)
+    return round(f, 1) if f == f else 0.0
 
 
 def main():

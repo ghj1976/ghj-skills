@@ -19,6 +19,8 @@ from faster_whisper import WhisperModel
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
+from skill_common import project_exclude  # noqa: E402
+
 import script_data  # noqa: E402
 
 AUD = BASE / "audio"
@@ -29,10 +31,7 @@ except ImportError:
     _GROUPS = None
 GROUPS = _GROUPS or [(i, min(i + 1, len(script_data.SCENES) - 1))
                      for i in range(0, len(script_data.SCENES), 2)]
-try:
-    from project_config import EXCLUDE
-except ImportError:
-    EXCLUDE = set()
+EXCLUDE = project_exclude()
 
 
 def norm(s):

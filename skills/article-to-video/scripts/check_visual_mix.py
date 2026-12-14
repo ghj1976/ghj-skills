@@ -19,12 +19,14 @@
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
+from skill_common import load_timeline, report
+
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
+
 
 # 画面版式（观众看到的是"一张图"）vs 面板版式（观众看到的是"一堆字/图表"）
 IMAGE_LAYOUTS = ("card", "full", "hook", "poster", "cover", "phone", "diptych",
@@ -55,10 +57,9 @@ def main():
                     help="full 卡要求的图片宽高比（1080×760）；差太多会上下留黑边")
     a = ap.parse_args()
 
-    p = Path(a.timeline)
-    if not p.exists():
-        raise SystemExit(f"没有 {p}：先跑 build_audio_cont.py（或 mock_timeline.py）")
-    tl = json.loads(p.read_text(encoding="utf-8"))
+    tl = load_timeline(a.timeline, required=False)
+    if tl is None:
+        raise SystemExit(f"没有 {a.timeline}：先跑 build_audio_cont.py（或 mock_timeline.py）")
     beats = tl["beats"]
     n = len(beats)
     if not n:
@@ -133,12 +134,7 @@ def main():
             warns.append(f"{b['id']} full 卡的图宽高比 {ar:.2f}（要求 ≈{a.full_aspect:.2f}）："
                          f"16:9 进 full 只是上下留黑边，先裁成 1.42:1 的 *_tall")
 
-    for w in warns:
-        print(f"[warn] {w}")
-    for f in fails:
-        print(f"[FAIL] {f}")
-    print("RESULT:", "PASS" if not fails else "FAIL")
-    return 0 if not fails else 1
+    return report(fails, warns, ok=not fails)
 
 
 if __name__ == "__main__":

@@ -27,51 +27,20 @@
 退出码：PASS 0 / FAIL 1
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
-import librosa
 import numpy as np
-import soundfile as sf
+
+from skill_common import (f0_first, f0_windows, load_script, load_timeline,
+                          load_wav, report)
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
-import script_data  # noqa: E402
+script_data = load_script(BASE)
 
 AUD = BASE / "audio"
 OUT = BASE / "out"
-
-
-def load(path):
-    y, sr = sf.read(str(path), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
-    return y, sr
-
-
-def f0_of(y, sr, win=10.0):
-    """整段 f0（10s 窗逐段中位再取中位）+ 逐窗曲线。"""
-    n = max(1, int(win * sr))
-    vals = []
-    for a in range(0, len(y), n):
-        seg = y[a:a + n]
-        if len(seg) < sr // 2:          # 不足半秒的尾巴不要
-            continue
-        f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
-        f = f[~np.isnan(f)]
-        if len(f):
-            vals.append(float(np.median(f)))
-    if not vals:
-        return float("nan"), []
-    return float(np.median(vals)), vals
-
-
-def f0_first(y, sr, sec=20.0):
-    f = librosa.pyin(y[:min(len(y), int(sr * sec))], fmin=60, fmax=400,
-                     sr=sr, frame_length=2048)[0]
-    f = f[~np.isnan(f)]
-    return float(np.median(f)) if len(f) else float("nan")
 
 
 def main():
@@ -116,26 +85,27 @@ def main():
         print(f"audio/  段数 {len(files)}（按 GROUPS 分段：{GROUPS}）\n")
         rows = []
         for i, p in enumerate(files):
-            y, sr = load(p)
-            f0, curve = f0_of(y, sr, a.win)
+            y, sr = load_wav(p)
+            f0, curve = f0_windows(y, sr, a.win)
             f20 = f0_first(y, sr)
             rows.append({"name": p.name, "f0": f0, "f20": f20, "chunk": i,
                          "drift": (max(curve) - min(curve)) if curve else 0.0,
                          "curve": curve, "dur": len(y) / sr})
     else:
         wav = Path(a.wav)
-        tl = Path(a.timeline)
+        tl_path = Path(a.timeline)
         if not wav.exists():
             raise SystemExit(f"没有 {wav}：先跑 build_audio_cont.py，或加 --chunks")
-        if not tl.exists():
-            raise SystemExit(f"没有 {tl}：加 --chunks，或先跑 build_audio_cont.py")
-        y, sr = load(wav)
-        scenes = json.loads(tl.read_text(encoding="utf-8"))["scenes"]
+        tl = load_timeline(tl_path, required=False)
+        if tl is None:
+            raise SystemExit(f"没有 {tl_path}：加 --chunks，或先跑 build_audio_cont.py")
+        y, sr = load_wav(wav)
+        scenes = tl["scenes"]
         print(f"{wav.name}  {len(y) / sr:.1f}s  按 {a.timeline} 的章边界量\n")
         rows = []
         for s in scenes:
             seg = y[int(s["start"] * sr):int(s["end"] * sr)]
-            f0, curve = f0_of(seg, sr, a.win)
+            f0, curve = f0_windows(seg, sr, a.win)
             f20 = f0_first(seg, sr)
             lab = labels[s["index"]] if s["index"] < len(labels) else f"scene {s['index']}"
             rows.append({"name": f"{lab[:14]}", "f0": f0, "f20": f20,
@@ -191,15 +161,8 @@ def main():
         print("     （--post = 候选先跑 atempo+裁首尾+压停顿再量 f0；--target auto = 贴全片中位）")
         print("  3) python clean_audio.py && python check_voice.py && python check_voice_drift.py")
 
-    for w in warns:
-        print(f"[warn] {w}")
-    for f in fails:
-        print(f"[FAIL] {f}")
-    if fails:
-        print(f"\nRESULT: FAIL（{len(fails)} 项）")
-        return 1
-    print(f"RESULT: PASS（{len(warns)} 个提醒）")
-    return 0
+    return report(fails, warns, fail_lead="\n",
+                  fail_fmt="FAIL（{f} 项）", pass_fmt="PASS（{w} 个提醒）")
 
 
 if __name__ == "__main__":

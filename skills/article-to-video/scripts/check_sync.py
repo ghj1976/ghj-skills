@@ -22,32 +22,16 @@ v31 修了两处**误报**（这条片子第一次跑就踩齐了）：
   python check_sync.py --speak 8.0 4.0 # 自定义上下限
 """
 import argparse
-import json
-import re
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
+
+from skill_common import load_timeline, load_wav, speak_units
 
 BASE = Path(__file__).resolve().parent
 OUT = BASE / "out"
 WIN = 0.02
 THR = -38.0
-
-
-try:                                  # 数字按中文读法算字数（和 align_asr2 同一套）
-    from align_asr2 import num_cn
-except Exception:                     # 没装 faster-whisper 时退回"每位数算 1 个字"
-    def num_cn(s):
-        return "零" * max(1, len(s.replace(".", "")))
-
-
-def speak_units(t):
-    t = re.sub(r"\d+(?:\.\d+)?", lambda m: num_cn(m.group(0)), t)
-    t = re.sub(r"[\s，。、；：？！「」（）—…·\-\"']", "", t)
-    n = len(re.findall(r"[\u4e00-\u9fa5]", t))
-    n += 2 * len(re.findall(r"[A-Za-z]+", t))   # 一个英文词按 2 个字算（念 2–3 个音节）
-    return max(1, n)
 
 
 def main():
@@ -57,15 +41,13 @@ def main():
     a = ap.parse_args()
     vmax, vmin = a.speak
 
-    y, sr = sf.read(str(OUT / "narration.wav"), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(1)
+    y, sr = load_wav(OUT / "narration.wav")
     win = int(WIN * sr)
     n = len(y) // win
     rms = np.sqrt(np.mean(y[: n * win].reshape(n, win) ** 2, 1) + 1e-12)
     db = 20 * np.log10(rms + 1e-12)
 
-    tl = json.loads((OUT / "timeline.json").read_text(encoding="utf-8"))
+    tl = load_timeline(OUT / "timeline.json")
     beats = tl["beats"]
 
     # 末拍的真实结束 = 文件里最后一次开口（结尾卡那 2.2 秒不算台词时间）
