@@ -72,11 +72,30 @@ THESIS = "观众看完要记住的那句话"
 # 既不属于第一层也不属于第二层，观众的反馈是「就两层，后面讲了好多，关联不大」。
 # 条数没报，旧检查全放过；问题不是条数，是**分组装不下章节**。所以要求每章都能写进
 # 某个分组的某个环节——写不进去的那一章，就是支线，砍掉或压成一句话。
+# STRUCTURE 里的两个 v37 字段（阶段 0.8：先挖钩子，再定结构；check_hooks.py 按它查）：
+#   hooks     从原文抄出来的钩子清单（类型 / 原文那句 / 用在哪），≥3 条且含 1 条"反差" + 1 条"冲突"。
+#             类型只有五个：反差 / 数字 / 冲突 / 日常 / 画面（或 情绪）。一条钩子只用一次。
+#   dropoff   开场防划走设计：anchor（第 1 拍锚词）、awe + awe_by（先亮多牛）、conflict + conflict_by、
+#             contrast.fancy|plain + contrast_by（牛的设备必须早于土办法）、promise + promise_by。
+#             词要写成 beat.text 里的字面（中文数字就写中文数字）。
+#
 STRUCTURE = {
     "promise": None,
     "promise_n": None,
     "groups": [
         {"name": "甲组", "who": "谁在用", "ops": ["环节一", "环节二"]},
+    ],
+    # v37：开场防划走（阶段 0.8）。词必须是 beat.text 里的字面。
+    "dropoff": {
+        "anchor": "手机", "awe": ["百分之四十"], "awe_by": 2,
+        "conflict": ["坏了"], "conflict_by": 4,
+        "contrast": {"fancy": "百分之四十", "plain": "重启"}, "contrast_by": 5,
+        "promise": "三件事", "promise_by": 7,
+    },
+    "hooks": [
+        {"type": "反差", "text": "原文里最好笑/最好转发的那一句", "at": "开场 04–05 拍"},
+        {"type": "数字", "text": "一个能复述的规模/金额", "at": "开场第 1 拍"},
+        {"type": "冲突", "text": "出事了（带死线）", "at": "开场第 3 拍"},
     ],
     "chapters": [
         {"scene": 0, "part": 0, "label": "开场", "group": None,
