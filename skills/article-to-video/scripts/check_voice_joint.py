@@ -25,6 +25,9 @@
 判据（默认值，可按项目放宽）：
   · 相邻两段 f0 差：> 10Hz FAIL，> 6Hz WARN
   · 交界 2.5s MFCC 余弦：< 0.95 FAIL，< 0.965 WARN
+  · **v39：2.5s 窗对"上一句刚说完 / 下一句刚开口"的内容很敏感。** 2.5s < 0.95 但 6s 上下文
+    ≥ 0.975（`--min-cos-6s`）时，判为内容边界、不按换人 FAIL，只留 WARN 要求试听。
+    实测一条片子 chunk2→3 的 2.5s = 0.922、6s = 0.985，重配 8 个种子都不解决，就是这种情况。
   · 任何一段 atempo < 0.80 FAIL（< 0.80 是"音色会发闷"的红线），出 0.88–1.05 只 WARN
   · 全片段间极差 > 18Hz FAIL（和 check_voice 同一根线，这里再报一次方便对照）
 
@@ -52,7 +55,7 @@ script_data = load_script(BASE)
 EDGE_SEC = 2.5          # 接缝窗口：耳朵听到"接上"的就是这一小段
 CONTEXT_SEC = 6.0       # 上下文窗口：内容差异被平均掉，更接近"是不是同一个人"
 # 两个都打出来：2.5s 在门槛上抖（同一个交界实测 0.963~0.978，取决于接缝那半句的词），
-# 6s 更稳（同一个交界 0.983~0.993）。判据看 2.5s，读数时对照 6s。
+# 6s 更稳（同一个交界 0.983~0.993）。v39 前判据只看 2.5s；v39 起 2.5s 失败时用 6s 兜底。
 
 
 def chunk_chars(groups):
@@ -96,6 +99,9 @@ def main():
                     help="交界 MFCC 余弦 FAIL 线（默认 0.95）")
     ap.add_argument("--warn-cos", type=float, default=0.965,
                     help="交界 MFCC 余弦 WARN 线（默认 0.965）")
+    ap.add_argument("--min-cos-6s", type=float, default=0.975,
+                    help="2.5s 窗低于 --min-cos 时的兜底：6s 上下文余弦 ≥ 此值判内容边界（WARN），"
+                         "不按换人 FAIL（默认 0.975；传 1.0 可关闭兜底，回到 v38 口径）")
     ap.add_argument("--spread", type=float, default=18.0,
                     help="全片段间极差 FAIL 线（Hz，默认 18，与 check_voice 一致）")
     a = ap.parse_args()
@@ -152,6 +158,8 @@ def main():
         yb, srb = load_wav(files[k])
         c = cos(mfcc_emb_audio(ya[-int(EDGE_SEC * sra):], sra),
                 mfcc_emb_audio(yb[:int(EDGE_SEC * srb)], srb))
+        c6 = cos(mfcc_emb_audio(ya[-int(CONTEXT_SEC * sra):], sra),
+                 mfcc_emb_audio(yb[:int(CONTEXT_SEC * srb)], srb))
         if abs(d) > a.max_f0_jump:
             fails.append(f"chunk_{k-1} → chunk_{k}：f0 差 {d:+.1f}Hz（>±{a.max_f0_jump:.0f}），"
                          f"观众会听到换了个人。按「贴上一段」重挑种子，"
@@ -159,14 +167,20 @@ def main():
         elif abs(d) > a.warn_f0_jump:
             warns.append(f"chunk_{k-1} → chunk_{k}：f0 差 {d:+.1f}Hz（>±{a.warn_f0_jump:.0f}），"
                          f"先听一下这一处")
-        c6 = cos(mfcc_emb_audio(ya[-int(CONTEXT_SEC * sra):], sra),
-                 mfcc_emb_audio(yb[:int(CONTEXT_SEC * srb)], srb))
         if c < a.min_cos:
-            fails.append(f"chunk_{k-1} 尾 → chunk_{k} 头 的音色余弦 {c:.3f}（<{a.min_cos}）："
-                         f"这一段听着不是同一个人，换种子重配 chunk_{k}")
+            if c6 >= a.min_cos_6s:
+                warns.append(
+                    f"chunk_{k-1} → chunk_{k}：2.5s 接缝余弦 {c:.3f}（<{a.min_cos}），"
+                    f"但 6s 上下文 {c6:.3f} ≥ {a.min_cos_6s:.3f}——判为句尾/句首内容边界，"
+                    f"不按换人处理；听一遍这一处，别急着为 2.5s 数字重配")
+            else:
+                fails.append(
+                    f"chunk_{k-1} 尾 → chunk_{k} 头 的音色余弦 {c:.3f}（<{a.min_cos}），"
+                    f"6s 上下文只有 {c6:.3f}（<{a.min_cos_6s:.3f}）：这一段听着不是同一个人，"
+                    f"换种子重配 chunk_{k}")
         elif c < a.warn_cos:
             warns.append(f"chunk_{k-1} → chunk_{k}：接缝余弦 {c:.3f}（<{a.warn_cos}），"
-                         f"6s 上下文的余弦是 {c6:.3f}——6s 也低于 0.975 才值得返工")
+                         f"6s 上下文的余弦是 {c6:.3f}——6s 也低于 {a.min_cos_6s:.3f} 才值得返工")
 
     for r in rows:
         t = r["tempo"]

@@ -28,8 +28,9 @@ python check_all.py --all            # 交付前全跑（含 qa_video）
 | pre | `check_plain.py` | 行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章 | 太深奥看不懂（v35） |
 | pre | `check_pauses.py --no-audio` | 相邻分句不同头（<4 字相同） | 声音像叠在一起（v20） |
 | tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985 | 音色漂移（v34 改整段口径） |
-| tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 MFCC 余弦 ≥0.95；atempo ≥0.80 | 拼接处换人（v27） |
-| tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz | 收尾变尖（v34） |
+| tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 2.5s 余弦 ≥0.95（2.5s 低但 6s ≥0.975 只 WARN）；atempo ≥0.80 | 拼接处换人（v27）；2.5s 内容边界误报（v39） |
+| tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz；尾窗 <2s 不参与 | 收尾变尖（v34）；0.77s 残窗误报（v39） |
+| 自检 | `tts_chunks.py --probe` | RTF = 生成耗时/音频时长 ≤10（默认；0 关闭）；正式段 RTF 也打印；**不在 check_all 里，开跑前手动跑** | 生成突然变慢（v39） |
 | audio | `check_audio.py` | 无瞬态/爆音；最长停顿 ≤0.65s；切点=开口 ±0.15s；−16 LUFS / 真峰 ≤−1.0dB | 开头刺啦、段落卡顿 |
 | audio | `check_pauses.py` | 带句号的一拍内部 ≥0.15s 静音 | 复读机（v20） |
 | audio | `check_cuts.py` | 切点前 80ms ≤ −34dB；无「晚半句」 | 图比声早/晚（v15/v28） |
@@ -186,15 +187,20 @@ python check_title.py --file out/发布文案.md     # 不过就改到过，退�
 - [ ] 人物/产品类文章是**两层次**：第一层每个小节都有画面证据，第二层每个小节都有机制（生成 → 评估 → 定价），价格进了片。
 - [ ] 35–50 个 beat；总长 2:15–3:30（单点讲透 2:15–3:00 正常；用户明确要 5 分钟时按比例放宽到 60–70 个 beat / 4:30–5:00，且只围绕一个突破点）；字幕每行 ≤ 15 个中文字。
 - [ ] 2–4 个长段配音；段间基频极差 ≤18Hz 且落在参考 ±8%；4.5–6.5 字/秒；`check_voice.py` PASS。
-- [ ] **`check_voice_joint.py` PASS**：相邻段 f0 差 ≤10Hz（WARN ≤6Hz）、交界 2.5s MFCC 余弦 ≥0.95、
+- [ ] **先做速度预检**：`python tts_chunks.py --probe`，RTF >10 退出 2；正式生成每段也会打 `rtf`。
+      v39 实测生成速度会从 1.6x 退化到 ~11x；probe/熔断能避免一整个种子网格白跑。
+- [ ] **`check_voice_joint.py` PASS**：相邻段 f0 差 ≤10Hz（WARN ≤6Hz）、交界 2.5s MFCC 余弦 ≥0.95
+      （v39：2.5s 低于 0.95 但 6s 上下文 ≥0.975 时降 WARN，别为内容边界重配）、
       每段 atempo 在 0.88–1.05 且没有一段 <0.80。命名/口径：`check_voice` 管“每段 vs 参考音”，
       `check_voice_joint` 管“相邻段 vs 彼此”，**两个都要跑**（v27：只跑前者出现过“1:14 突然换了个人”）。
 - [ ] **`check_voice_drift.py` PASS**（v34，新增）：按成片逐章量 f0，章间极差 ≤18Hz（WARN >10）、
-      每章偏离全片中位 ≤15Hz（WARN >10）、单段 10s 窗极差 ≤40Hz（WARN >25）。
+      每章偏离全片中位 ≤15Hz（WARN >10）、单段 10s 窗极差 ≤40Hz（WARN >25）；v39 起短于 2s 的
+      尾窗不计入（`--min-tail 0.5` 可回旧口径）。
       **三个音色门禁都 PASS 之后才允许渲整片**——v34 就是为了这一条付了 67 分钟：
       `check_voice` / `check_voice_joint` 当时都 PASS，成片收尾章却比全片高 37Hz。
 - [ ] 音色返工**不超过 1 轮**：换种子一律走 `regen_chunk2.py --post --target auto`
-      （量处理后的整段 f0 + 段内漂移 + 接缝余弦），不要再"试两个种子 → 看结果 → 再试两个"。
+      （量处理后的整段 f0 + 段内漂移 + 接缝余弦），不要再"试两个种子 → 看结果 → 再试两个"；
+      候选超过一段时，用 `voice_plan.py` 一次按全片约束选（不要人工对矩阵），再用 `--apply` 写回 raw。
 - [ ] 与上一版对比过：`check_voice.py --baseline 上一版/audio` 通过（MFCC ≥0.99；Δf0 >15Hz 会 WARN，听一下语气）。
 - [ ] 每段只做一次 atempo（`TEMPO_MAP`），没有 <0.80 的减速；没有叠两次。
 - [ ] `fix_boundaries.py` 跑过；中文数字那几句的切点落在开口上，上一句完整播完。
@@ -243,4 +249,3 @@ python check_title.py --file out/发布文案.md     # 不过就改到过，退�
 - [ ] 动态片段：每段都抽帧看过内容；不跨剪辑点；不循环/冻结；原片人声没混进来。
 - [ ] 白底图/标题/数据卡：底图不发灰，数字动画在镜头结束前到位。
 - [ ] 在手机尺寸播放器上实际看过一遍。
-

@@ -9,7 +9,7 @@
 被模板覆盖后 `check_voice` 的 cps 会翻倍、`check_voice_joint` 的 atempo 全变 1.000，而且**不报错**。
 升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / render / tts_chunks` 这些。
 
-## 先看这四个（v38 新增）
+## 先看这几个（v38 新增，v39 加 voice_plan）
 
 - `check_all.py` — **门禁总入口**：`--phase pre|tts|audio|visual|final|all`，一条命令跑完该阶段的全部门禁，
   打一张 `<阶段> <脚本> PASS/FAIL/SKIP` 表，FAIL 时带出它自己的 `[FAIL]` 行；`--json out/gates.json` 可二次消费；
@@ -19,10 +19,13 @@
   `f0_*` / `mfcc_*` / `db_track` / `silence_*` / `report`。v38 把 14 个门禁里抄了 2–9 份的口径收在这里：
   **改一次口径，全部门禁同步**（v34 的教训就是改了三个、漏了一个，靠观众听出来）。
   单独 `python skill_common.py` 什么都不做。
-- `templates/run_env.sh` — 项目环境模板：`VIDEO_*` 与 `WSLENV` 已经写好，只改 `<占位符>`。
+- `templates/run_env.sh` — 项目环境模板：`VIDEO_*`、`VOX_MAX_RTF` 与 `WSLENV` 已经写好，只改 `<占位符>`。
   它把规则 33（漏登记就静默回落示例文案）和规则 55（路径变量别进 `WSLENV`）固化成了文件。
 - `legacy/regen_chunk.py` — 旧版单段重生成，**新项目别用**（用 `regen_chunk2.py --post --target auto`）。
   留在 `scripts/legacy/` 是让老项目还能找到它；`cp scripts/*.py` 不会拷它。
+- `voice_plan.py` — **v39 候选全局选择（不是门禁）**：读 `audio/cand/`（按 manifest 的文本 sha1 过滤旧候选）、
+  计算处理后 f0 和 2.5s/6s 接缝，按参考 ±8%、相邻 ≤10Hz、全片 ≤18Hz、接缝 2.5s≥0.95（或 6s≥0.975）
+  搜全局最优；`--apply` 写回 `chunk_i_raw.wav`。它只预测 f0/接缝，MFCC/LTAS/cps 仍以 `check_all` 为准。
 
 ## 脚本
 
@@ -31,11 +34,16 @@
 - `scripts/tts_chunks.py` — VoxCPM2 长段配音（默认 q1 音色，自动套用 `voice.json` 的 atempo）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；
   FAIL 时给出带 `--post --target <上一段 f0>` 的 regen 命令。
+  **v39 加 `--probe` 速度预检**：约 10 秒测试句打 RTF；默认超过 `--max-rtf 10` 退出 2。
+  正式段也打 `rtf`，超过阈值会在当前段写完后停下（`--max-rtf 0` 关闭）。RTF 异常先查卡/进程，
+  别再铺开跑种子网格。
 - `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。
 - `scripts/regen_chunk2.py` — **音色漂移主力**：每段按 4 个种子生成，候选落 `audio/cand/`。
   v34 新增 `--post`（候选先跑 atempo+裁首尾+压停顿再量 f0——raw 与成品的前 20 秒覆盖的不是同一段文字，
   实测差 15.5Hz）与 `--target auto`（贴**上一段成品**的整段 f0）；打分里加「段内极差 >30Hz 重罚」
   「接缝余弦 <0.965 重罚」。**这是唯一推荐的重挑方式**，不要再"试两个种子→看结果→再试两个"。
+  v39：接缝打分改用门禁同口径（2.5s 低但 6s≥0.975 不重罚）；候选写 manifest 文本 sha1；
+  每个候选打 `rtf`，超过 `--max-rtf 10` 就选完当前候选后停下。
 - `scripts/regen_chunk.py` — 老版单段重生成（保留兼容，参数写死目标 243Hz）。
 - `scripts/make_voice_ref.py` — 从视频/音频抽音色：词级时间戳 → 切片 → 去伴奏 → `voices/<name>/`。
 - `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；门禁参考音 ±8%、段间 ≤18Hz；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。
@@ -44,7 +52,8 @@
 - `scripts/check_voice_joint.py` — **相邻段音色一致性门禁（v27）**：逐段量处理后的 f0/cps/atempo，
   再量「上一段尾 2.5s 到这一段头 2.5s」的 MFCC 余弦。判据：相邻 f0 差 >10Hz、交界余弦 <0.95、
   atempo <0.80 直接 FAIL；>6Hz / <0.965 给 WARN。它抓的正是「每段都像参考音、拼接处却换了个人」——
-  旧版那一对是 13.8Hz + 0.944。
+  旧版那一对是 13.8Hz + 0.944。v39：2.5s 低于 0.95 但 6s 上下文 ≥0.975（`--min-cos-6s`）时
+  判为句尾/句首内容边界，降为 WARN；`--min-cos-6s 1.0` 回到旧严格口径。
 - `scripts/check_voice_drift.py` — **逐章漂移门禁（v34，新增）**：按成片（`out/narration.wav` +
   `out/timeline.json`）**逐章**量 f0，并给每段 10 秒窗曲线；`--chunks` 可直接量 `audio/chunk_*.wav`。
   判据：章间极差 >18Hz FAIL（>10 WARN）、某章偏离全片中位 >15Hz FAIL（>10 WARN）、
@@ -52,6 +61,7 @@
   它抓的是 `check_voice` / `check_voice_joint` 的盲区——这两个都只看前 20 秒：
   v34 那条片子前 20 秒 242.8Hz 合格、整段 275.3Hz、收尾章 290Hz，两个门禁全 PASS。
   **渲染之前跑它**，别等成片被说"后面变尖了"。
+  v39：短于 2s 的尾窗不参与（`--min-tail`，默认 2.0；`0.5` 回旧口径）——0.77s 残窗曾被量成 360Hz。
 - `scripts/align_asr.py` — 16kHz faster-whisper 词级对齐 → `asr_times.json`。
 - `scripts/fix_boundaries.py` — 只用静音判据修切点（中文数字被转写错时用），`--dry` 先看会改哪几处。
 - `scripts/fix_cps.py` — **切点漂移主修法（v13）**：按“字/秒越界”判据，用音节流 + 听音尾匹配
@@ -164,4 +174,3 @@
 环境变量：`FFMPEG`、`FFPROBE`、`FONT_BOLD`、`FONT_MED`、`ASSET_DIR`（或 `render.py --assets <dir>`；WSL 不会自动透传任意环境变量，除非写进 `WSLENV`）、`VOICE`、`TEMPO`、`PROMPT_WAV`、`REFERENCE_WAV`、`PROMPT_TEXT`、`VOX_MODEL`、`VOX_STEPS`、`VOX_SEED`、`VOX_CFG`、`VIDEO_BRAND`、`VIDEO_TITLE`、`VIDEO_SUBTITLE`、`VIDEO_KICKER`、`VIDEO_CREDIT`、`VIDEO_END_*`、`VIDEO_SOURCE`、`VIDEO_TITLE_GHOST`、`VIDEO_DATA_SOURCE`、`VIDEO_OUT`、`SOURCE_VIDEO`（参考视频路径，优先于 `script_data.VIDEO_SRC`）。
 
 当前故事的音效重点 beat 在 `build_audio_utils.py` 的 `IMPACT_IDS` / `RISER_BEFORE` 里改。
-

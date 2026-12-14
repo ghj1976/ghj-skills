@@ -17,7 +17,7 @@
 | **0.8 钩子** | `out/钩子清单.md` + `STRUCTURE["hooks"]` / `["dropoff"]` | **≥3 条钩子、含 1 条反差 + 1 条冲突**（从原文抄，不自造）；开场 6 拍走完「先进 → 更牛 → 冲突 → 土办法 → 让梗响 → 转折+路线图」；`check_hooks.py` PASS（v37） |
 | **0.9 结构** | `out/结构卡.md` + `script_data.STRUCTURE`（含 `cast` / `opening` / 每章 `when` / 每章 `t`） | **一章只回答一个问题**；口播报了条数就必须等量；**分组名装得下该组每一章**（逐章做容器填空，答"沾一点边"就换）；**叙事顺序也定了**（要新认识的人 ≤3、第 1 拍锚物、章节时间单调、章长预算差 ≤1.8）；`check_structure.py --card` PASS（缺 v36 四个字段直接 FAIL）→ 再跑一遍不带 `--card` 的（承诺数=章数、单章 ≤40s、交接句覆盖率 ≥60%） |
 | 1 脚本 | `script_data.py`，35–50 个 beat、≥8 种版式 | **0–3 秒有画面 + 结论**；前 20 秒四拍走完（炸点→炸点→判断→路线图）；每一拍回答本章问题的下一步；总长 2:15–3:30；同版式不连续；**`check_flow.py` PASS**（开场锚词兑现、正文时间单调、每章首拍报号、章长差 ≤1.8——v36，专治"不熟悉这个人 / 素材拼接 / 很跳跃"） |
-| 2 配音 | 2–4 个长段 WAV | `check_voice.py` PASS：**整段 f0** 在参考 ±8%、段间极差 ≤18Hz、MFCC ≥0.985、段内 10s 极差 ≤30Hz（v34 改整段口径）；`--baseline` 与上一版 MFCC ≥0.99；**`check_voice_joint.py` PASS：相邻段 f0 差 ≤10Hz、交界 MFCC 余弦 ≥0.95、atempo 在 0.88–1.05**（v27，专治“1:14 突然换了个人”）；**`check_voice_drift.py` PASS：逐章 f0、章间 ≤18Hz**（v34，专治“收尾那章变尖了”）——**三个都 PASS 才渲** |
+| 2 配音 | 2–4 个长段 WAV | **先跑 `tts_chunks.py --probe`**（RTF >10 先处理环境，v39）；`check_voice.py` PASS：**整段 f0** 在参考 ±8%、段间极差 ≤18Hz、MFCC ≥0.985、段内 10s 极差 ≤30Hz（v34 改整段口径）；`--baseline` 与上一版 MFCC ≥0.99；**`check_voice_joint.py` PASS：相邻段 f0 差 ≤10Hz、交界 MFCC 余弦 ≥0.95（2.5s 低但 6s≥0.975 只 WARN，v39）、atempo 在 0.88–1.05**（v27，专治“1:14 突然换了个人”）；**`check_voice_drift.py` PASS：逐章 f0、章间 ≤18Hz**（v34，专治“收尾那章变尖了”；v39 起尾窗<2s 不参与）——**三个都 PASS 才渲** |
 | 2.5 清理 | `clean_audio.py` 处理过的长段 | 段首无瞬态、长停顿 ≤0.55s、语速统一；每段只做一次 atempo（≥0.80） |
 | 3 音频 | 连续 `narration.wav`、音乐/音效、混音 | `check_audio.py` PASS：开头无瞬态、无爆音、切点=开口、−16 LUFS |
 | 4 对齐 | `asr_times.json`、`timeline.json` | 切点 = 下一句开口；**`align_asr2.py`（拼音）为默认**；切点漂移用 `fix_cps.py`（按字/秒越界，规则 56），`fix_boundaries.py` 只作兜底；**渲之前跑 `check_cuts.py`**（切点前 80ms 必须 ≤ −34dB，规则 62）+ **`check_pauses.py`**（带句号的一拍内部 ≥0.15s 静音、相邻分句不同头，规则 71）+ **`check_sync.py`**（这一拍分到的语速 3.4–7.2 字/秒；越界用 `fix_sync.py --fix`，再回头重跑 `check_cuts`） |
@@ -219,6 +219,9 @@ project/
   make_voice_ref.py       # 从视频/音频抽音色（切片 + 去伴奏）
   check_voice.py          # 量音色/语速是否达标（每段 vs 参考音）
   check_voice_joint.py    # 量相邻两段像不像（f0 差 + 交界音色余弦）
+  check_voice_drift.py    # 逐章 f0 漂移
+  regen_chunk2.py         # 候选生成（落 audio/cand + manifest）
+  voice_plan.py           # 候选按全片 f0/接缝约束全局选（v39）
   voices/q1/              # 内置音色：prompt_ref.wav + reference_ref.wav + voice.json
   clips/<beat_id>/        # 动态 B-roll：f_0001.jpg ... + meta.json（尺寸由 CLIP_SIZE 决定）
   assets/                 # image_margins.py 裁出来的衍生图（原素材只读引用）
@@ -515,6 +518,21 @@ project/
 ② `regen_chunk2.py --post --target auto` 一次把"处理后 f0 + 段内漂移 + 接缝余弦"算进打分；
 ③ **三个音色门禁 PASS 之前不许渲整片**；④ 裁切图按 1:1 看边缘 5%。
 按这四条，同一条片子的机器时间应该落在 **60–70 分钟**。
+
+### v39：一条 3:14.7 的片子跑了 1h47m——**62% 再次花在音色返工**
+
+| 阶段 | 用时 | 说明 |
+|---|---|---|
+| 开工/读文/结构/图片/预览 | 8 min | 正常 |
+| 第一轮 6 段配音 | 7 min | 正常，首轮到 21:28 就完 |
+| **音色候选 + 接缝返工** | **66 min** | 2.5s 接缝 0.922/6s 0.985、0.77s 残窗 360Hz、TTS 后段变慢后继续铺种子 |
+| 最终对齐/重混/渲染 | 10 min | 渲染 5841 帧只 3.7 min（6 并发） |
+| QA/门禁/封面/文档 | 14 min | 16 项全 PASS |
+
+教训：**不是渲染慢，是音色返工；慢的根因是可预检的。** 落地见规则 102–105：
+`check_voice_joint` 用 6s 上下文兜底、`check_voice_drift` 丢弃 <2s 残窗、
+`tts_chunks --probe` + 默认 10x RTF 熔断、`regen_chunk2` 写 manifest 且接缝打分对齐门禁、
+`voice_plan.py` 一次按全片约束选候选。细节在 [history.md](history.md) 的 v39 补记。
 
 ### 渲染加速做了什么（`scripts/render.py` 已内置）
 

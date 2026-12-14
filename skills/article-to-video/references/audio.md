@@ -6,6 +6,10 @@
 音色三个门禁（`check_voice` / `check_voice_joint` / `check_voice_drift`）**都 PASS 才能渲整片**，
 这是 v34 用 67 分钟换来的规矩。
 
+**v39 的两条窗口修正**：`check_voice_joint` 的 2.5s 接缝窗对“句尾/句首内容”很敏感，2.5s 低但
+6s 上下文 ≥0.975 时只判 WARN，不再逼着换种子；`check_voice_drift` 的 10s 曲线丢掉短于 2s 的
+章尾残窗（0.77s 残窗被量成 360Hz 的教训）。四条新规则编号见 [rules.md](rules.md) 的 102–105。
+
 ## 阶段 2 — 配音
 
 有 VoxCPM2 就用。注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：
@@ -28,6 +32,13 @@ model.tts_model.generate_with_prompt_cache(
 - **开跑第一件事：看卡有没有被别人占着。** `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`
   + `ps -eo etime,args | grep tts_chunks`。同一块 16GB 卡上跑两个 VoxCPM2，显存会顶到 15.6GB、
   单段生成从 6 分钟涨到 18 分钟（v15 实测多等 30 分钟）。有人就排队，先去做版式预览、发布文案这些不占卡的活。
+- **开跑第二件事：先测速度，再决定要不要铺开。** `python tts_chunks.py --probe` 只生成约 10 秒，
+  报告 `RTF = 生成耗时 / 音频时长`。正常约 7x（v39 实测首轮可到 1.6x）；默认 `--max-rtf 10`，
+  超过就退出 2，先重启干净进程/WSL、查 GPU 利用率，不要边慢边跑一整个种子网格。
+  正式生成每段也打印 `rtf`，超过阈值会在当前段保留后停下；`--max-rtf 0` 关闭。
+  探针不要缩成 3 秒：每次调用的固定开销会把短测 RTF 抬高（本项目 3.2s 探针 10.8x、
+  13s 探针 7.5x）。v39 现场：首轮 6 段约 45 秒/段，后续单个候选退化到约 6 分钟/段；
+  没有 probe 和熔断，一个接缝误报滚成了 1 小时 47 分的返工。
 
 ### 环境
 
@@ -56,7 +67,10 @@ python -m venv --system-site-packages .venv-tts
 命令：`scripts/tts_chunks.py`，分别跑 `--part 0 --of 2` 和 `--part 1 --of 2`。生成完先挑种子、再清理、再验音色：
 
 ```bash
-python regen_chunk2.py --seeds 20,21,22,23   # 每段 4 次；按参考音 f0/LTAS 挑，候选落 audio/cand/
+python tts_chunks.py --probe                 # v39 速度预检；RTF > 10 先处理环境
+python tts_chunks.py                         # 生成 6 段长配音（可 --part/--of 分段跑）
+python regen_chunk2.py --seeds 20,21,22,23   # 每段 4 次；候选落 audio/cand/ + manifest
+python voice_plan.py                         # 有候选时按全片 f0/接缝约束选一组；--apply 写回 raw
 python clean_audio.py                        # 按 TEMPO_MAP 逐段 atempo（一次到位）+ 去瞬态 + 压停顿
 python check_voice.py --baseline ../../work/<上一版>/audio   # 与上一版比 MFCC（硬）/Δf0（参考）
 python check_voice_joint.py                     # 相邻段 f0 差 / 交界音色余弦 / atempo 窄带（v27）
@@ -71,6 +85,20 @@ python check_voice_drift.py                     # 逐章 f0 + 每段 10s 曲线�
 重挑只有一种正确姿势：`regen_chunk2.py --chunks N --seeds 20,21,23 --post --target auto`
 （`--post` 量处理后、`--target auto` 贴上一段成品）。v34 那条片子因为"试 2 个种子→看结果→再试 2 个"，
 在这上面花了 67 分钟，而且最后还是漏了段内漂移。
+
+### v39：先看 6s，再决定要不要重配；候选用 voice_plan 全局选
+
+- **2.5s 接缝窗 0.922 但 6s 上下文 0.985，不是换人。** `check_voice_joint.py` 仍打 2.5s 数字，
+  但 `--min-cos-6s` 默认 0.975：2.5s <0.95 而 6s ≥0.975 时降为 WARN，要求听一遍，不 FAIL。
+  实测重配 8 个种子都不解决这种情况；`--min-cos-6s 1.0` 可回到 v38 的严格口径。
+- **章尾短窗不参与漂移。** `check_voice_drift.py --min-tail` 默认 2.0s；0.77s 的残窗
+  只含句尾升调和章间空拍，曾被 pyin 量成 360Hz、把正常章判成 133Hz 漂移。0.5 可回旧口径。
+- **`regen_chunk2.py` 的接缝打分与门禁对齐。** 2.5s 低而 6s ≥0.975 不再重罚；候选落盘时写
+  `audio/cand/manifest.json`（文本 sha1），旧文案候选会在 `voice_plan.py` 里被自动忽略。
+- **`voice_plan.py` 做全片选择。** 每段候选逐段选会漏掉“相邻差”和“全片极差”的相互作用；
+  这个脚本按参考 ±8%、相邻 ≤10Hz、全片极差 ≤18Hz、接缝 2.5s≥0.95（或 6s≥0.975）硬约束，
+  搜全局最优；先只打印，`--apply` 才把选中候选写回 `chunk_i_raw.wav`（之后必须重跑 clean_audio）。
+  用法：`regen_chunk2.py --chunks 0,1,2,3 --seeds 20,21,23,24 --post` 出候选 → `voice_plan.py`。
 
 `clean_audio.py` 很关键：VoxCPM2 每段开头有 40ms 的 −11dB 瞬态，后面还跟着 0.3–0.4s 静音；
 段落拼接点又正好落在章节开头，不清掉就会出现“**每节开头咔一下、停半拍**”。
@@ -168,4 +196,3 @@ python check_voice_drift.py                     # 逐章 f0 + 每段 10s 曲线�
 
 代价：v3 重录 chunk_2 6 分钟 + 重新对齐 + 重渲 3 分钟 ≈ 12 分钟；v2 白花了 6 分钟。
 **所以写文案时就该跑一次 `check_pauses.py --no-audio`（纯文本检查，不用等配音）**。
-

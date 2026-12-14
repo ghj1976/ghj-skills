@@ -113,6 +113,7 @@ work/<创建日>_<slug>/
 | 图和话对不上 / 太早太晚 | `check_cuts.py` + `check_sync.py` → `beat_sheet.py` | troubleshooting.md |
 | 全是文字 / 像 PPT | `check_visual_mix.py` | visual.md 图要多、字要少 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
+| 生成很慢 / 候选越跑越久 / 接缝 2.5s 低 | `tts_chunks.py --probe` + `voice_plan.py` | audio.md（v39 规则 102–105） |
 | 显示不全 / 卡顿 / 冻结 / 断音 | `qa_video.py` | visual.md、troubleshooting.md |
 | 工作区找不到最新那条 | `organize_workspace.py` | workflow.md 工作目录规范 |
 
@@ -127,11 +128,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–101（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–105（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v38 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v39 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

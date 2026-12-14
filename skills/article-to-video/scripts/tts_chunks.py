@@ -11,6 +11,11 @@
 
 语速：voice.json 里的 atempo 会在每段生成后统一应用（不变调，原始段存 *_raw.wav）；
       项目的 project_config.py 里写 TEMPO 可以覆盖。
+
+v39 速度预检：`python tts_chunks.py --probe` 生成一段约 10 秒的测试音，报告
+`生成耗时 / 音频时长`（RTF）。默认 `--max-rtf 10`：超过就退出 2，先把 GPU/进程/
+WSL 状态弄干净，别带着慢生成跑完整片或一整个种子网格。正式生成每段也会打印 rtf，
+超过阈值会在写完当前段后停下。`--max-rtf 0` 关闭。
 """
 import argparse
 import json
@@ -91,6 +96,8 @@ def voice_seed(meta):
 
 SEED, SEED_SRC = voice_seed(META)
 
+PROBE_TEXT = "这是一段用来检查配音生成速度的测试文本。请用正常、平稳的语速朗读，不要刻意放慢，也不需要加快；连续念完这几句话，用来确认生成耗时是否在正常范围内。"
+
 
 def f0_report(path, win=10.0):
     """段末立刻量一次基频（**整段**，不是前 20 秒），并把 10 秒窗曲线一起打出来。
@@ -155,6 +162,12 @@ def main():
     # 默认 1 = 一次跑全部段。旧默认是 2，配合 --part 0 只跑偶数段：
     # 实测第一轮只出了 chunk_0 和 chunk_2，chunk_1 永远缺（v20 修）。
     ap.add_argument("--of", type=int, default=1)
+    ap.add_argument("--probe", action="store_true",
+                    help="只跑一段约 10 秒的测试，报告 RTF；超过 --max-rtf 退出 2")
+    ap.add_argument("--max-rtf", type=float,
+                    default=float(os.environ.get("VOX_MAX_RTF", "10")),
+                    help="生成耗时/音频时长 的上限倍率（默认 10；0=不限制；"
+                         "环境变量 VOX_MAX_RTF 可覆盖）")
     a = ap.parse_args()
     if not Path(PROMPT).exists():
         raise SystemExit(
@@ -173,6 +186,29 @@ def main():
         prompt_text=PROMPT_TEXT, prompt_wav_path=PROMPT, reference_wav_path=REFERENCE)
     print("模型已加载", flush=True)
 
+    if a.probe:
+        t = time.time()
+        torch.manual_seed(SEED)
+        o, _, _ = model.tts_model.generate_with_prompt_cache(
+            target_text=PROBE_TEXT, prompt_cache=cache,
+            cfg_value=CFG, inference_timesteps=STEPS)
+        w = o.detach().float().cpu().numpy().squeeze()
+        dur = len(w) / 48000
+        gen = time.time() - t
+        rtf = gen / max(dur, 1e-6)
+        print(f"[probe] audio={dur:.2f}s gen={gen:.1f}s rtf={rtf:.1f}x"
+              f"（正常参考约 7x；越小越快）", flush=True)
+        if a.max_rtf and rtf > a.max_rtf:
+            print(f"RESULT: FAIL —— probe RTF {rtf:.1f}x > {a.max_rtf:.1f}x：生成速度异常。"
+                  f"先查卡/进程（nvidia-smi、ps）、重启 WSL/干净进程后再跑；"
+                  f"要放宽阈值用 --max-rtf {rtf * 1.2:.0f}，要关闭用 --max-rtf 0。", flush=True)
+            return 2
+        if rtf > 8.0:
+            print(f"[warn] RTF {rtf:.1f}x 偏慢：正式段可能更慢；可先用 --max-rtf 8 再测一次",
+                  flush=True)
+        print("RESULT: PASS —— probe 速度正常", flush=True)
+        return 0
+
     done = []          # [(gi, 整段 f0)]：后段要跟"已经出来的段"比，而不是只跟参考音比
     for gi in range(len(GROUPS)):
         if gi % a.of != a.part:
@@ -190,10 +226,17 @@ def main():
         w = o.detach().float().cpu().numpy().squeeze()
         sf.write(str(out), w, 48000)
         dur = len(w) / 48000
+        gen = time.time() - t
+        rtf = gen / max(dur, 1e-6)
         print(f"chunk {gi} chars={len(text)} dur={dur:.2f}s cps={len(text)/dur:.2f} "
-              f"gen={time.time()-t:.0f}s", flush=True)
+              f"gen={gen:.0f}s rtf={rtf:.1f}x", flush=True)
         if abs(TEMPO - 1.0) > 1e-3:
             apply_tempo(out)
+        if a.max_rtf and rtf > a.max_rtf:
+            print(f"  << STOP：本段 RTF {rtf:.1f}x > {a.max_rtf:.1f}x（生成速度异常）。"
+                  f"当前段已保留（含 atempo），不再继续下一段；修好环境后再跑。"
+                  f"要放宽用 --max-rtf {rtf * 1.2:.0f}，关闭用 --max-rtf 0。", flush=True)
+            return 2
         f0, f20, curve = f0_report(out)
         if f0:
             dev = (f0 - ref_f0) / ref_f0 if ref_f0 else 0.0
@@ -218,7 +261,8 @@ def main():
             else:
                 print("  << ok", flush=True)
             done.append((gi, f0))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

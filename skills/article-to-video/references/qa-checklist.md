@@ -5,7 +5,7 @@
 > **v38 定位**：自动门禁用 `python check_all.py --all`（见 [gates.md](gates.md)），这份只列**门禁管不到、
 > 必须人眼看**的那几项。文中的「阶段 N / 规则 N」在新布局里分别对应
 > [workflow.md](workflow.md)（0–1）、[structure.md](structure.md)（0.8/0.9）、[audio.md](audio.md)（2–4）、
-> [visual.md](visual.md)（5）、[rules.md](rules.md)（1–101）。
+> [visual.md](visual.md)（5）、[rules.md](rules.md)（1–105）。
 
 ## 先做三件“不报错但一眼错”的确认
 

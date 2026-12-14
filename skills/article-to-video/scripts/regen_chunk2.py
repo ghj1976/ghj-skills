@@ -18,10 +18,19 @@
 
 生成结果写 audio/chunk_<i>_raw.wav（未做 atempo），之后照常跑
 clean_audio.py（可用 TEMPO_MAP 逐段调速）/ check_voice.py。
+
+v39：候选落盘同时在 audio/cand/manifest.json 记录文本 sha1；voice_plan.py 只使用
+与当前 chunk 文本一致的候选，避免文案改过以后把旧 take 当成新候选。
+接缝打分与 check_voice_joint 对齐：2.5s 低但 6s 上下文 ≥0.975 不按换人重罚。
+每个候选打印 rtf；超过 --max-rtf（默认 10，0=关）就选完当前候选后停下，别烧完整张种子表。
 """
 import argparse
+import hashlib
+import json
+import os
 import subprocess
 import sys
+import time
 
 import librosa
 import numpy as np
@@ -33,6 +42,8 @@ from voxcpm import VoxCPM
 import tts_chunks as base
 from ffmpeg_path import ffmpeg
 from skill_common import corr, f0_first, f0_windows, ltas, load_wav
+
+CONTEXT_SEC = 6.0
 
 
 # ---------------------------------------------------------------- v34：量「处理后」的整段
@@ -89,6 +100,23 @@ def seam_cos(a, sa, b, sb, sec=2.5):
         return None
 
 
+def record_candidate(cand_dir, gi, seed):
+    """写/更新候选 manifest：voice_plan 靠 text_sha1 认出“这条候选属于当前文案”。"""
+    mp = cand_dir / "manifest.json"
+    try:
+        manifest = json.loads(mp.read_text(encoding="utf-8"))
+    except Exception:
+        manifest = {}
+    manifest[f"chunk_{gi}_seed{seed}"] = {
+        "chunk": gi,
+        "seed": seed,
+        "text_sha1": hashlib.sha1(base.chunk_text(gi).encode("utf-8")).hexdigest(),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    mp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                  encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chunks", default=",".join(str(i) for i in range(8)))
@@ -107,6 +135,9 @@ def main():
     ap.add_argument("--max-drift", type=float, default=30.0,
                     help="候选段内 10s 窗极差超过它就重罚（默认 30Hz）")
     ap.add_argument("--no-save", action="store_true", help="不把候选落盘到 audio/cand/")
+    ap.add_argument("--max-rtf", type=float,
+                    default=float(os.environ.get("VOX_MAX_RTF", "10")),
+                    help="单个候选 生成耗时/音频时长 的上限倍率（默认 10；0=不限制）")
     a = ap.parse_args()
 
     ref, rsr = load_wav(base.PROMPT)
@@ -150,16 +181,21 @@ def main():
                 prev_y = prev_y.mean(1)
         text = base.chunk_text(gi)
         cands = []
+        slow = False
         for seed in [int(x) for x in a.seeds.split(",")]:
+            t0 = time.time()
             torch.manual_seed(seed)
             o, _, _ = model.tts_model.generate_with_prompt_cache(
                 target_text=text, prompt_cache=cache,
                 cfg_value=base.CFG, inference_timesteps=base.STEPS)
             y = o.detach().float().cpu().numpy().squeeze()
+            gen = time.time() - t0
+            dur = len(y) / 48000
+            rtf = gen / max(dur, 1e-6)
             f = f0_first(y, 48000)
             c = float(np.mean(librosa.feature.spectral_centroid(y=y, sr=48000)))
             lc = corr(ltas(y, 48000), ref_l)
-            drift, seam = 0.0, None
+            drift, seam, seam6 = 0.0, None, None
             if a.post:
                 yp = post_process(y, 48000, gi)
                 fp, curve = f0_windows(yp, 48000)
@@ -167,26 +203,41 @@ def main():
                 drift = (max(curve) - min(curve)) if len(curve) > 1 else 0.0
                 if prev_y is not None:
                     seam = seam_cos(prev_y, prev_sr, yp, 48000)
+                    seam6 = seam_cos(prev_y, prev_sr, yp, 48000, CONTEXT_SEC)
             score = abs(f - tgt) - 30 * (min(lc, 0.98) - 0.98)
             if drift > a.max_drift:
                 score += 10.0 + (drift - a.max_drift) * 0.5      # 段内漂了：重罚
-            if seam is not None and seam < 0.965:
-                score += (0.965 - seam) * 200                     # 接缝像另一个人：重罚
+            # v39：与 check_voice_joint 的 6s 兜底对齐。只有 2.5s 和 6s 都低才重罚；
+            # 2.5s 低但 6s ≥0.975（句尾/句首内容边界）不逼着换种子。
+            if seam is not None and seam < 0.95 and (seam6 is None or seam6 < 0.975):
+                score += 10.0 + (0.95 - seam) * 300
+            elif seam is not None and seam < 0.965 and (seam6 is not None and seam6 < 0.975):
+                score += (0.965 - seam) * 80
             if a.target_centroid is not None:
                 score += abs(c - a.target_centroid) / 120.0
             print(f"  chunk{gi} seed={seed:2d} f0={f:6.1f} centroid={c:5.0f} "
-                  f"ltas={lc:.3f} 段内极差={drift:5.1f}"
-                  + (f" 接缝余弦={seam:.3f}" if seam is not None else "")
+                  f"ltas={lc:.3f} 段内极差={drift:5.1f} rtf={rtf:.1f}x"
+                  + (f" 接缝2.5s={seam:.3f}" if seam is not None else "")
+                  + (f" 接缝6s={seam6:.3f}" if seam6 is not None else "")
                   + f" score={score:6.2f}", flush=True)
             if not a.no_save:
                 sf.write(str(cand_dir / f"chunk_{gi}_seed{seed}.wav"), y, 48000, subtype="PCM_16")
+                record_candidate(cand_dir, gi, seed)
             cands.append((score, seed, y, f, c, lc))
+            if a.max_rtf and rtf > a.max_rtf:
+                slow = True
+                print(f"  << STOP：候选 RTF {rtf:.1f}x > {a.max_rtf:.1f}x（生成速度异常）。"
+                      f"本段只保留已出的候选，不再继续后面的种子；修好环境后再跑。"
+                      f"要放宽用 --max-rtf {rtf * 1.2:.0f}，关闭用 --max-rtf 0。", flush=True)
+                break
         best = min(cands, key=lambda x: x[0])
         _, seed, y, f, c, lc = best
         out = base.AUD / f"chunk_{gi}_raw.wav"
         sf.write(str(out), y, 48000, subtype="PCM_16")
         print(f"chunk{gi}: seed={seed} f0={f:.1f} centroid={c:.0f} ltas={lc:.3f} -> {out.name}",
               flush=True)
+        if slow:
+            return 2
 
     print("下一步：clean_audio.py（可配 TEMPO_MAP）→ check_voice.py --baseline <上一版/audio>")
     return 0

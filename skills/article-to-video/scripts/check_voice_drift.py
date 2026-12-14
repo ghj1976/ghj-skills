@@ -16,8 +16,11 @@
 
 判据（默认值，用 `--` 可调）：
   · 章间极差：≤10Hz ok / ≤18Hz WARN / >18Hz FAIL
-  · 单段 10s 窗极差：≤20Hz ok / ≤30Hz WARN / >30Hz FAIL
+  · 单段 10s 窗极差：≤25Hz ok / 25–40Hz WARN / >40Hz FAIL
   · 「前 20 秒」与「整段」差 >10Hz → WARN（说明那个 20s 窗口不代表这一段）
+  · **v39：短于 2.0s 的尾窗不参与极差。** 章尾会切出 0.5–1s 的残窗；实测 0.77s 残窗
+    （只含最后一个字 + 章间空拍）被 pyin 量成 360Hz，把正常章判成"段内漂移 133Hz"。
+    传 `--min-tail 0.5` 可回到 v38 口径。
 
 用法：
   python check_voice_drift.py                       # 读 out/narration.wav + out/timeline.json（推荐）
@@ -49,6 +52,8 @@ def main():
     ap.add_argument("--timeline", default=str(OUT / "timeline.json"))
     ap.add_argument("--chunks", action="store_true", help="按 audio/chunk_*.wav 分段（还没混音时用）")
     ap.add_argument("--win", type=float, default=10.0, help="段内曲线窗长（秒）")
+    ap.add_argument("--min-tail", type=float, default=2.0,
+                    help="尾窗不足多少秒就丢掉，不参与曲线/极差（默认 2.0；v38 前是 0.5）")
     ap.add_argument("--max-chapter", type=float, default=18.0, help="章间极差上限（FAIL）")
     ap.add_argument("--warn-chapter", type=float, default=10.0, help="章间极差提醒线（WARN）")
     # 门槛为什么不是 20/30：口播里的**章尾降调**本身就能让 10 秒窗的极差到 25–30Hz
@@ -86,7 +91,7 @@ def main():
         rows = []
         for i, p in enumerate(files):
             y, sr = load_wav(p)
-            f0, curve = f0_windows(y, sr, a.win)
+            f0, curve = f0_windows(y, sr, a.win, min_tail=a.min_tail)
             f20 = f0_first(y, sr)
             rows.append({"name": p.name, "f0": f0, "f20": f20, "chunk": i,
                          "drift": (max(curve) - min(curve)) if curve else 0.0,
@@ -105,7 +110,7 @@ def main():
         rows = []
         for s in scenes:
             seg = y[int(s["start"] * sr):int(s["end"] * sr)]
-            f0, curve = f0_windows(seg, sr, a.win)
+            f0, curve = f0_windows(seg, sr, a.win, min_tail=a.min_tail)
             f20 = f0_first(seg, sr)
             lab = labels[s["index"]] if s["index"] < len(labels) else f"scene {s['index']}"
             rows.append({"name": f"{lab[:14]}", "f0": f0, "f20": f20,
