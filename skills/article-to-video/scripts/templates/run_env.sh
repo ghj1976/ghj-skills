@@ -29,6 +29,7 @@ export VIDEO_OUT="<成片文件名>_竖屏.mp4"
 # ---- 生成速度熔断（v39，纯文本，必须进 WSLENV）----
 # RTF = TTS 生成耗时 / 音频时长；超过就退出 2。0 = 关闭。也可在命令行传 --max-rtf。
 export VOX_MAX_RTF="10"
+# TTS 前跑：bash scripts/tts_preflight.sh --strict   （v41：先清后台 CPU/GPU，再 --probe）
 
 # 只登记纯文本变量；路径变量别放进来
 export WSLENV="VIDEO_BRAND:VIDEO_TITLE:VIDEO_SUBTITLE:VIDEO_KICKER:VIDEO_TITLE_GHOST:VIDEO_CREDIT:VIDEO_END_1:VIDEO_END_2:VIDEO_END_Q:VIDEO_END_CTA:VIDEO_SOURCE:VIDEO_DATA_SOURCE:VIDEO_NO_TITLE:VIDEO_OUT:VOX_MAX_RTF"

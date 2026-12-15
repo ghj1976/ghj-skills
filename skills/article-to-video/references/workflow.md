@@ -14,10 +14,10 @@
 | 阶段 | 产出 | 通过标准 |
 |---|---|---|
 | 0 素材 | 图片映射、空白边测量与裁切、参考视频镜头区间、画幅决策、**事件帧清单** | 每张图/每段都看过并匹配段落；`image_margins.py` 报过一遍；极短原片按 0.15–0.5s 扫过 |
-| **0.8 钩子** | `out/钩子清单.md` + `STRUCTURE["hooks"]` / `["dropoff"]` | **≥3 条钩子、含 1 条反差 + 1 条冲突**（从原文抄，不自造）；开场 6 拍走完「先进 → 更牛 → 冲突 → 土办法 → 让梗响 → 转折+路线图」；`check_hooks.py` PASS（v37） |
+| **0.8 钩子（默认必做）** | `out/钩子清单.md` + `STRUCTURE["hooks"]` / `["dropoff"]` | **≥3 条钩子、含 1 条反差 + 1 条冲突**（从原文抄，不自造）；开场 6 拍走完「先进 → 更牛 → 冲突 → 土办法 → 让梗响 → 转折+路线图」；八卦/名单片再加 1 条前 15 秒可回收悬念；`check_hooks.py` PASS（v37/v41） |
 | **0.9 结构** | `out/结构卡.md` + `script_data.STRUCTURE`（含 `cast` / `opening` / 每章 `when` / 每章 `t`） | **一章只回答一个问题**；口播报了条数就必须等量；**分组名装得下该组每一章**（逐章做容器填空，答"沾一点边"就换）；**叙事顺序也定了**（要新认识的人 ≤3、第 1 拍锚物、章节时间单调、章长预算差 ≤1.8）；`check_structure.py --card` PASS（缺 v36 四个字段直接 FAIL）→ 再跑一遍不带 `--card` 的（承诺数=章数、单章 ≤40s、交接句覆盖率 ≥60%） |
 | 1 脚本 | `script_data.py`，35–50 个 beat、≥8 种版式 | **0–3 秒有画面 + 结论**；前 20 秒四拍走完（炸点→炸点→判断→路线图）；每一拍回答本章问题的下一步；总长 2:15–3:30；同版式不连续；**`check_flow.py` PASS**（开场锚词兑现、正文时间单调、每章首拍报号、章长差 ≤1.8——v36，专治"不熟悉这个人 / 素材拼接 / 很跳跃"） |
-| 2 配音 | 2–4 个长段 WAV | **先跑 `tts_chunks.py --probe`**（RTF >10 先处理环境，v39）；`check_voice.py` PASS：**整段 f0** 在参考 ±8%、段间极差 ≤18Hz、MFCC ≥0.985、段内 10s 极差 ≤30Hz（v34 改整段口径）；`--baseline` 与上一版 MFCC ≥0.99；**`check_voice_joint.py` PASS：相邻段 f0 差 ≤10Hz、交界 MFCC 余弦 ≥0.95（2.5s 低但 6s≥0.975 只 WARN，v39）、atempo 在 0.88–1.05**（v27，专治“1:14 突然换了个人”）；**`check_voice_drift.py` PASS：逐章 f0、章间 ≤18Hz**（v34，专治“收尾那章变尖了”；v39 起尾窗<2s 不参与）——**三个都 PASS 才渲** |
+| 2 配音 | 2–7 个长段 WAV（清单片一场景一段） | **先跑 `tts_preflight.sh --strict` 清 CPU/GPU，再跑 `tts_chunks.py --probe`**（RTF >10 先处理环境，v39/v41）；`check_voice.py` PASS：**整段 f0** 在参考 ±8%、段间极差 ≤18Hz、MFCC ≥0.985、段内 10s 极差 ≤30Hz（v34 改整段口径）；`--baseline` 与上一版 MFCC ≥0.99；**`check_voice_joint.py` PASS：相邻段 f0 差 ≤10Hz、交界 MFCC 余弦 ≥0.95（2.5s 低但 6s≥0.975 只 WARN，v39）、atempo 在 0.88–1.05**（v27，专治“1:14 突然换了个人”）；**`check_voice_drift.py` PASS：逐章 f0、章间 ≤18Hz**（v34，专治“收尾那章变尖了”；v39 起尾窗<2s 不参与）——**三个都 PASS 才渲** |
 | 2.5 清理 | `clean_audio.py` 处理过的长段 | 段首无瞬态、长停顿 ≤0.55s、语速统一；每段只做一次 atempo（≥0.80） |
 | 3 音频 | 连续 `narration.wav`、音乐/音效、混音 | `check_audio.py` PASS：开头无瞬态、无爆音、切点=开口、−16 LUFS |
 | 4 对齐 | `asr_times.json`、`timeline.json` | 切点 = 下一句开口；**`align_asr2.py`（拼音）为默认**；切点漂移用 `fix_cps.py`（按字/秒越界，规则 56），`fix_boundaries.py` 只作兜底；**渲之前跑 `check_cuts.py`**（切点前 80ms 必须 ≤ −34dB，规则 62）+ **`check_pauses.py`**（带句号的一拍内部 ≥0.15s 静音、相邻分句不同头，规则 71）+ **`check_sync.py`**（这一拍分到的语速 3.4–7.2 字/秒；越界用 `fix_sync.py --fix`，再回头重跑 `check_cuts`） |
@@ -84,6 +84,7 @@ SKILL=<本 skill 根目录>   # 例如 /mnt/e/mycode/ghj-skills/skills/article-t
 PROJ=work/$(date +%F)_<视频短名>
 mkdir -p "$PROJ/audio" "$PROJ/out"
 cp "$SKILL"/scripts/*.py "$PROJ"/
+cp "$SKILL"/scripts/*.sh "$PROJ"/ 2>/dev/null || true
 cp -r "$SKILL"/scripts/voices "$PROJ"/     # 内置音色（默认 q1），不用自己准备 prompt_ref
 cp "$SKILL"/scripts/script_data_template.py "$PROJ"/script_data.py
 cp "$SKILL"/scripts/templates/run_env.sh "$PROJ"/   # 改掉 <> 占位符；WSLENV 已经写好
@@ -113,7 +114,9 @@ python article_prep.py "E:\obsidian\推文\SRE\某篇文章.md"
    **只登记纯文本变量**（`VIDEO_*`）；`VOX_MODEL` / `ASSET_DIR` 这类路径变量不要进 `WSLENV`
    （会被 WSL 路径转换搞坏，规则 55）。文件必须是 LF：`sed -i 's/\r$//' run_env.sh`。
 
-`build_audio_cont.py` 和 `align_asr.py` 会自动推导 `GROUPS`：每 2 个场景一段，所以 8 个场景 → 4 段，3 个场景 → 2 段；场景数为奇数时，最后一段只含 1 个场景。
+`build_audio_cont.py` 和 `align_asr.py` 会自动推导 `GROUPS`：默认每 2 个场景一段，所以 8 个场景 → 4 段，3 个场景 → 2 段；场景数为奇数时，最后一段只含 1 个场景。
+**v41：5 场以上的清单片，在 `project_config.py` 里显式写 `GROUPS = [(0,0),(1,1),...]`，一场景一段**——
+VoxCPM2 单段 `max_len=2000`，两场合并常到 300+ 字，长上下文会变慢且有截断风险；一场景一段也让你只重配一章。
 
 ## 阶段 0 — 素材与图片（含参考视频）
 
@@ -430,6 +433,10 @@ project/
 实测环境：i9-14900HX（24 核 / 32 线程）、RTX 5080 Laptop 16GB、Windows python + WSL 调用。
 片长 3:14、5811 帧、4 段配音（190 秒音频）。
 
+> **v41 校准**：这张表是 v8/v9 的环境记录。“模型本身约 7× 实时”不是常数：同一台机器
+> 在 CPU 被后台旧进程占满时是 7–11×，清场后是 1.2–1.5×（v41 实测）。先跑
+> `bash scripts/tts_preflight.sh --strict`，再看 `--probe`；RTF 异常先查 CPU。见规则 111。
+
 | 阶段 | 优化前 | 现在 | 手段 |
 |---|---|---|---|
 | 配音 4 段 | 32 min | **32 min** | 模型本身约 7× 实时，单卡串行；显存峰值 6.3GB（reserved 7.3GB），16GB 卡塞不下第二个进程 |
@@ -552,6 +559,25 @@ project/
 “先分类再重配”的三张表顺序。下一次同类片子，先把 atempo 扫完，再决定是否花 4–5 分钟换种子；
 只跑一次整片渲染（`pre_render` 通过后）。
 
+### v41：同一台机器 TTS 从 7–11x 掉到 1.2x——不是模型，是 CPU 被占了
+
+两条片子都在同一台 RTX 5080 Laptop 上生成；都按“一场景一段”拆成 7 段。
+
+| 场景 | 单段生成 | RTF | 发生了什么 |
+|---|---|---|---|
+| v41 开场 chunk（占着 CPU） | 32.32s 音频 → 355s | 11.0x | 一个后台旧 Python 做 FFT 卷积，占满 CPU；GPU 利用率仅 10–30% |
+| 杀掉旧进程后同配置 chunk 1–6 | 20–33s 音频 → 25–37s | 1.2–1.5x | 同样模型、同样种子和文本，6 段合计约 3.5 分钟 |
+
+**优化落点（按收益排序）：**
+
+1. **开跑前清场**：`bash scripts/tts_preflight.sh --strict`；旧 python/ffmpeg 一个不留。
+2. **一场景一段**：一份 5 人名单片 7 段（20–37s）比两场景合段更可控；`max_len=2000` 下
+   300+ 字会变慢/截断；只改一章时只重配那一段。
+3. **不用重跑全片来修一句**：改一句只删那一段的 `chunk_N.wav` + `chunk_N_raw.wav`，其余跳过。
+4. **渲染已经很快**：3:25、6153 帧，6 并发 1.7 分钟；省时间优先别盯渲染，盯 TTS 清场和音色返工。
+5. **最贵的是返工，不是生成**：上一版最慢的一次不是 7 段本身，而是误把 CPU 抢占当“模型慢”、
+   又跑了一轮候选。先 `tts_preflight.sh` → `--probe` → 只重配失败段，能把首轮压回 30 分钟内。
+
 ### 渲染加速做了什么（`scripts/render.py` 已内置）
 
 1. `image_card()` 的卡片（填底 + LANCZOS 缩放 + 模糊）按 `(img, y, h)` 缓存。原来每帧重做整套，
@@ -573,26 +599,26 @@ project/
 
 ### 省时间的流程（比调参更值钱）
 
-1. **先定稿台词，再配音。** 改一个 `text` 就要重配一整段（8–30 分钟）；改 `big`/`eyebrow`/`layout`
-   不碰音频，重渲 2.5 分钟即可。本片就因为开头一句改了两次、丢了大半小时。
+1. **先定稿台词，再配音。** 改一个 `text` 就要重配一整段（干净环境一场景一段约 30–60 秒；
+   慢环境 3–5 分钟）；改 `big`/`eyebrow`/`layout` 不碰音频，重渲 1.7–2.5 分钟即可。
 2. **等配音的时间拿来做版式验证。** 用 `script_data.flatten()` 造一份假 `out/timeline.json`
    （均分时长），跑 `render.py preview <秒>` 把所有版式、字号、图文重复先看掉——配音还没回来，
    画面问题已经改完。
 3. **改完 `big`/`eyebrow` 必须重跑 `build_audio_cont.py`。** `render.py` 读的是 `out/timeline.json`
    里烘焙好的 beat，不会重新 import `script_data`。
 4. QA 三件套（`check_text_gap` / `check_audio` / `qa_video`）约 2 分钟，别省。
-5. **先只跑第 0 段试种子**：`python tts_chunks.py --part 0 --of 99` 只会跑第 0 段（约 5 分钟，
-   不是全片），段末那行 `f0=… ok/FAIL` 就能判断种子对不对。种子不对就 `VOX_SEED=…` 重来，
+5. **先只跑第 0 段试种子**：`python tts_chunks.py --part 0 --of 99` 只会跑第 0 段
+   （干净环境约 30–60 秒，慢环境 3–5 分钟），段末那行 `f0=… ok/FAIL` 就能判断种子对不对。种子不对就 `VOX_SEED=…` 重来，
    别等三段跑完再回头——本次就是这么丢的 48 分钟。
 6. **渲染前看一行日志**：`render.py` 启动会打 `[plate] …`，片尾和品牌名对不对在这行就能确认；
    比渲完抽帧快 3 分钟。
-7. **只改了一句台词的最小返工路径（实测 15 分钟，别重配全片）。** 配音是分段生成的，
+7. **只改了一句台词的最小返工路径（干净环境 5–10 分钟，别重配全片）。** 配音是分段生成的，
    哪一段变了就只删那一段的产物，`tts_chunks.py` 会自动跳过还存在的段：
 
    ```bash
    # 假设改动落在 scene 0–1（chunk_0）
    rm audio/chunk_0.wav audio/chunk_0_raw.wav   # 两个都要删：apply_tempo 见到旧 raw 会跳过 atempo（v20）
-   python tts_chunks.py --part 0 --of 1   # 跳过 chunk_1/2，只跑 chunk_0（约 5.5 分钟）
+   python tts_chunks.py --part 0 --of 1   # 跳过其他段，只跑 chunk_0（一场景一段时约 30–60 秒）
    python clean_audio.py                  # 从 *_raw.wav 重新走一次 atempo（TEMPO 要对上 voice.json）
    python align_asr2.py                   # 约 3 分钟
    python build_audio_cont.py             # 重排 timeline（切点会整体平移）

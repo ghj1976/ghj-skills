@@ -28,10 +28,10 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 |---|---|---|---|
 | 开工 | 建 `work/<创建日>_<slug>/`、落图、字数→时长预估 | [workflow.md](references/workflow.md) | `article_prep.py` |
 | 0 素材 | 图片映射、量空白边、参考视频镜头区间、事件帧 | [workflow.md](references/workflow.md) | `image_margins.py` / `video_sheet.py` |
-| **0.8 钩子** | 从原文抄 ≥3 条钩子，定 6 拍开场 | [structure.md](references/structure.md) | `check_hooks.py` |
+| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子，定 6 拍开场；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) | `check_hooks.py` |
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
-| 2 配音 | 2–4 个长段，逐段定 cps；不合格先 `tempo_sweep.py`，别急着换种子 | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
+| 2 配音 | 2–7 个长段（清单片一场景一段）；先 `tts_preflight.sh` + `--probe`，逐段定 cps；不合格先 `tempo_sweep.py`，别急着换种子 | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
 | 3 音频 | 连续 `narration.wav`、垫乐/音效/混音 | [audio.md](references/audio.md) | `check_audio.py` |
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
@@ -45,9 +45,9 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 
 1. **先结构、后配音**：`out/结构卡.md` + `script_data.STRUCTURE` 定稿前，不写 beat、不配音（规则 44）。
 2. **一章只回答一个问句；口播报了条数，章数就必须等量**；分组名要装得下该组每一章（规则 19/44/58）。
-3. **钩子先于结构**：开场要"先进 → 更牛 → 冲突 → 让梗响 → 才转折"，梗不许被同拍否定（规则 99–101）。
+3. **钩子先于结构，且每次默认先做**：开场要"先进 → 更牛 → 冲突 → 让梗响 → 才转折"，梗不许被同拍否定；八卦/名单片在前 15 秒埋 1 条**后文必须回收**的真实悬念，每章第一句用"你以为/段子里的他/他亲口说"而非简历句（规则 99–101、109）。
 4. **0–3 秒是画面 + 一句结论**，不是标题卡；第 1 拍不许人称代词开头，先锚观众认识的东西（规则 27/96）。
-5. **长段 TTS 不切句**：2–4 段生成，ASR 只用来定时间；一句话被切成两段就是丢字（规则 1）。
+5. **长段 TTS 不切句，按场景拆段**：2–7 段、每段约 25–40 秒；一场景一段不算切句，ASR 只用来定时间（规则 1、112）。
 6. **三个音色门禁都 PASS 才渲整片**：`check_voice` / `check_voice_joint` / `check_voice_drift`（v27/v34）。
 7. **切点 = 下一句开口**；`check_cuts --fix` 之后先 `check_sync`，再跑 `check_all --phase pre_render` 锁定音色/音频/画面，然后再渲（规则 2/62，v28；v40）。
 8. **图多字少**：清晰图镜头 ≥60%、`text` ≤8%；观众只看"这一秒画面里有没有事在发生"（规则 46）。
@@ -61,6 +61,7 @@ SKILL=<本 skill 根目录>
 PROJ=work/$(date +%F)_<视频短名>          # 一个项目一个目录，见 workflow.md
 mkdir -p "$PROJ"/{audio,out}
 cp "$SKILL"/scripts/*.py "$PROJ"/ && cp -r "$SKILL"/scripts/voices "$PROJ"/
+cp "$SKILL"/scripts/*.sh "$PROJ"/ 2>/dev/null || true
 cp "$SKILL"/scripts/script_data_template.py "$PROJ"/script_data.py
 cp "$SKILL"/scripts/templates/run_env.sh "$PROJ"/   # 改掉 <> 占位符，source 它
 cd "$PROJ"
@@ -74,6 +75,9 @@ python article_prep.py "E:\obsidian\推文\SRE\某篇文章.md"   # 路径归一
 
 `run_env.sh` 里的 `VIDEO_*` 必须登记进 `WSLENV`（否则 Windows python 静默回落到示例文案，规则 33）；
 文件保持 LF。
+
+TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU 任务），再 `tts_chunks.py --probe`；
+5 场以上的清单片在 `project_config.GROUPS` 里写成一场景一段（规则 111–112）。
 
 ## 门禁：一条命令
 
@@ -106,7 +110,7 @@ work/<创建日>_<slug>/
 
 | 用户说 | 先跑 | 读 |
 |---|---|---|
-| 开头不吸引人 / 容易划走 | `check_hooks.py` | structure.md 阶段 0.8 … visual.md 开场铁律 |
+| 开头不吸引人 / 容易划走 / 太正式不好玩 | `check_hooks.py` | structure.md 阶段 0.8（含 v41 八卦体/悬念）… visual.md 开场铁律 |
 | 说三件事却讲了好几个 / 就两层后面讲好多 | `check_structure.py --card` | structure.md 阶段 0.9 |
 | 中间跳跃 / 突然换话题 | `check_structure.py`（handoff） | structure.md 0.9 三点七 |
 | 不熟悉这个人 / 像素材拼接 | `check_flow.py` | structure.md（v36 一节） |
@@ -114,7 +118,7 @@ work/<创建日>_<slug>/
 | 图和话对不上 / 太早太晚 | `check_cuts.py` + `check_sync.py` → `beat_sheet.py` | troubleshooting.md |
 | 全是文字 / 像 PPT | `check_visual_mix.py` | visual.md 图要多、字要少 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
-| 生成很慢 / 候选越跑越久 / 接缝 2.5s 低 | `tts_chunks.py --probe` + `voice_plan.py` | audio.md（v39 规则 102–105） |
+| 生成很慢 / 候选越跑越久 / RTF 7–11x | `tts_preflight.sh --strict` → `tts_chunks.py --probe` | audio.md（v41 规则 111、v39 规则 102–105） |
 | 音色差几 Hz / 不想再跑 5 分钟种子 | `tempo_sweep.py --chunks N`（先扫 atempo） | audio.md（v40 规则 106） |
 | 渲完才发现音色漂移 / 切点修完音色变了 | `check_all.py --phase pre_render` | gates.md（v40 规则 107） |
 | 显示不全 / 卡顿 / 冻结 / 断音 | `qa_video.py` | visual.md、troubleshooting.md |
@@ -131,11 +135,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–108（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–113（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v40 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v41 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

@@ -222,6 +222,24 @@ def main():
         b["end"] = round(snapped[i + 1], 4)
         b["duration"] = round(b["end"] - b["start"], 4)
 
+    # v41：长段首拍的第一句常是轻声起音，onsets_of() 会漏掉 chunk 起点，
+    # snap_to_onsets + snap_forward_to_pause 就把它推到句内半秒后的气口，
+    # 导致章节标题/字幕晚于第一句、上一拍白白多占 1 秒多（实测过 +1.65s）。
+    # 长段起点是已知的真实开口，直接钉回去；否则这一拍的 cps 会虚高，
+    # check_audio 却因为“晚到的开口也算开口”而放过。
+    for gi, off in enumerate(offsets):
+        scene0 = GROUPS[gi][0]
+        first = next((b for b in beats if b["scene"] == scene0), None)
+        if first is None:
+            continue
+        if gi > 0:
+            prev = next((b for b in reversed(beats) if b["end"] <= first["start"] + 1e-6), None)
+            if prev is not None:
+                prev["end"] = round(off, 4)
+                prev["duration"] = round(prev["end"] - prev["start"], 4)
+        first["start"] = round(off, 4)
+        first["duration"] = round(first["end"] - first["start"], 4)
+
     # ------------------------------------------------ 纯听镜头：插入静音 + 原声
     # 为什么在"对齐之后"插：narration 的拍点已经按 ASR 定死了，这时把一段静音
     # 塞进 buffer、再把后面所有时间整体后移，切点一个都不用重算。

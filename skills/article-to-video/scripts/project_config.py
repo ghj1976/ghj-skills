@@ -5,8 +5,10 @@
 # three scripts by importing this module.
 EXCLUDE = set()
 
-# Optional: override the number of scenes per voice chunk (default = 2).
-# SCENES_PER_CHUNK = 2
+# v41：配音长段的分组。默认每 2 个场景一段；但 **5 场以上的清单片建议一场景一段**：
+# VoxCPM2 单段 max_len=2000，两场合并常到 300+ 字，长上下文会明显变慢、且有截断风险，
+# 一场景一段还能只重配出问题的那一章、让章节切点天然等于 chunk 起点。
+# GROUPS = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)]
 
 # 音色：默认用技能内置的 voices/<VOICE>/（当前 q1 女声）。
 # 项目里放了 audio/prompt_ref.wav 时以项目为准，这里的 VOICE 就不起作用。

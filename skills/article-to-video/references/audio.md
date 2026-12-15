@@ -24,6 +24,13 @@ python tempo_sweep.py --chunks 2,3,4 --tempos 0.90,0.94,0.98,1.02,1.04
 音高，这里对齐的是门禁读数；听感仍要在成片前复核。选定后改 `project_config.TEMPO_MAP`，
 再跑 `clean_audio.py` 与三个音色门禁。**TEMPO_MAP 一改，旧的音色三关结论就作废。**
 
+**v41 的 CPU 抢占总账**：同一台 RTX 5080 Laptop、同一版 VoxCPM2，后台残留一个占满 CPU 的旧
+Python（卷积）时，7 段连续生成每段 3–6 分钟、RTF **7–11x**，当时 GPU 利用率只有 10–30%；
+杀掉后同参数同文本，单段降到 **25–37 秒、RTF 1.2–1.5x**，6 段合计约 3.5 分钟。
+**RTF 不是模型常数，是环境探针。** 开跑前先 `bash scripts/tts_preflight.sh --strict`：
+看 CPU 上有没有旧 python / ffmpeg、显存里有没有别的 compute app；有就先清场，再跑 `--probe`。
+`nvidia-smi` 只告诉你 GPU 空着，不告诉你 CPU 被谁占了。
+
 ## 阶段 2 — 配音
 
 有 VoxCPM2 就用。注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：
@@ -43,11 +50,14 @@ model.tts_model.generate_with_prompt_cache(
 - **换音色**：`python make_voice_ref.py --src ../../02/q1.mp4 --prompt 8.66,14.32 --ref 8.66,22.72 --transcribe` 先打印词级时间戳，挑好边界（落在词的起止，不切在字中间）后去掉 `--transcribe` 重跑，会生成 `voices/<name>/`（含 `voice.json`）。
 - **参考音频带 BGM 时必须先去噪**：`make_voice_ref.py` 已内置 ZIP-Enhancer；直接拿带伴奏的原片克隆，会把底噪和音乐一起学走。
 - **验收音色**：`python check_voice.py` —— 每段基频落在参考 ±18% 内、段间极差 ≤30Hz、与参考的 LTAS 相关 ≥0.90、语速 4.5–6.5 字/秒。听不出差别时就看这几个数；实测 q1 四段：基频 225–251Hz（参考 239Hz）、LTAS 0.978–0.990、语速 5.7–6.1。
-- **开跑第一件事：看卡有没有被别人占着。** `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`
-  + `ps -eo etime,args | grep tts_chunks`。同一块 16GB 卡上跑两个 VoxCPM2，显存会顶到 15.6GB、
-  单段生成从 6 分钟涨到 18 分钟（v15 实测多等 30 分钟）。有人就排队，先去做版式预览、发布文案这些不占卡的活。
+- **开跑第一件事：CPU 和 GPU 都看，`bash scripts/tts_preflight.sh --strict`。**
+  GPU 侧看 `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`
+  + `ps -eo etime,args | grep tts_chunks`；同一块 16GB 卡上跑两个 VoxCPM2，显存会顶到 15.6GB、
+  单段生成从 6 分钟涨到 18 分钟（v15 实测多等 30 分钟）。CPU 侧看有没有旧 python / ffmpeg 在跑；
+  一个后台 CPU 进程就足以把 RTF 从 1.2x 拖到 7–11x（v41 实测）。有人就排队，先去做版式预览、
+  发布文案这些不占卡的活；自己遗留的测试进程要立刻杀掉。
 - **开跑第二件事：先测速度，再决定要不要铺开。** `python tts_chunks.py --probe` 只生成约 10 秒，
-  报告 `RTF = 生成耗时 / 音频时长`。正常约 7x（v39 实测首轮可到 1.6x）；默认 `--max-rtf 10`，
+  报告 `RTF = 生成耗时 / 音频时长`。干净环境约 1.2–2x，v39 慢环境曾到 7x；默认 `--max-rtf 10`，
   超过就退出 2，先重启干净进程/WSL、查 GPU 利用率，不要边慢边跑一整个种子网格。
   正式生成每段也打印 `rtf`，超过阈值会在当前段保留后停下；`--max-rtf 0` 关闭。
   探针不要缩成 3 秒：每次调用的固定开销会把短测 RTF 抬高（本项目 3.2s 探针 10.8x、
@@ -72,7 +82,10 @@ python -m venv --system-site-packages .venv-tts
 逐句克隆会让音色漂移。被否的版本里，45 个独立 beat 的基频中位数在 **71–154Hz**；同一 prompt/reference 生成的 4 个长段是 **100 / 103 / 100 / 98Hz**。不要为了“时间精确”逐句生成；时间精确靠后面的 ASR。
 
 1. 用 **4–8 秒 prompt + 更长的 reference**（同一音色）：文本必须已知，写进 `voice.json` 的 `prompt_text`；prompt + reference 比只用 reference 稳。
-2. 生成 **2–4 个长段**，每段 30–60 秒，每 2 个场景一段。同一 prompt cache、`torch.manual_seed(20)`、`cfg_value=2.0`、`inference_timesteps=10`。
+2. 生成 **2–7 个长段**，每段约 25–40 秒。开场/收尾各一段，正文**一场景一段**最稳：
+   VoxCPM2 单段 `max_len=2000`，两个场景合并常到 300+ 字，长上下文会变慢、还可能截断；
+   一场景一段同时便于只重配一章（v41 实测 7 段 20–33 秒，三关全 PASS）。
+   同一 prompt cache、`torch.manual_seed(20)`、`cfg_value=2.0`、`inference_timesteps=10`。
 3. 不要给每段加风格前缀，除非确有必要；风格提示会改变音高。整体偏快就统一做 `atempo`（`voice.json` 的 `atempo` 会自动应用，原始段存 `*_raw.wav`）。
 4. 每段测量：基频中位数（librosa.pyin，60–350Hz）+ 字/秒 + 与参考的 LTAS 相关。**重点是段间稳定、与参考同音区**，不要硬套 85–115Hz（女声的 q1 在 225–251Hz 才是对的）；语速 4.5–6.5 字/秒。
 5. 跑 `check_voice.py`，PASS 再往下走；不合格先换参考片段/重生成该段，不要用变调硬拉。
@@ -81,8 +94,9 @@ python -m venv --system-site-packages .venv-tts
 命令：`scripts/tts_chunks.py`，分别跑 `--part 0 --of 2` 和 `--part 1 --of 2`。生成完先挑种子、再清理、再验音色：
 
 ```bash
+bash scripts/tts_preflight.sh --strict        # v41：先看 CPU 有没有旧 python/ffmpeg，GPU 有没有占卡
 python tts_chunks.py --probe                 # v39 速度预检；RTF > 10 先处理环境
-python tts_chunks.py                         # 生成 6 段长配音（可 --part/--of 分段跑）
+python tts_chunks.py                         # 生成 2–7 段长配音（可 --part/--of 分段跑）
 python regen_chunk2.py --seeds 20,21,22,23   # 每段 4 次；候选落 audio/cand/ + manifest
 python voice_plan.py                         # 有候选时按全片 f0/接缝约束选一组；--apply 写回 raw
 python clean_audio.py                        # 按 TEMPO_MAP 逐段 atempo（一次到位）+ 去瞬态 + 压停顿

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""用 VoxCPM2 生成 2–4 个长段，并统一音色与语速。
+"""用 VoxCPM2 生成 2–7 个长段，并统一音色与语速。
 
 为什么用长段：逐句克隆会让说话人漂移（实测各 beat 基频 71–154Hz）；
 同一 prompt/reference 的 4 个长段稳定在 98–103Hz（男声）或 225–251Hz（q1 女声）。
@@ -197,7 +197,7 @@ def main():
         gen = time.time() - t
         rtf = gen / max(dur, 1e-6)
         print(f"[probe] audio={dur:.2f}s gen={gen:.1f}s rtf={rtf:.1f}x"
-              f"（正常参考约 7x；越小越快）", flush=True)
+              f"（干净环境约 1.2–2x；>10x 先查 CPU 抢占/占卡；越小越快）", flush=True)
         if a.max_rtf and rtf > a.max_rtf:
             print(f"RESULT: FAIL —— probe RTF {rtf:.1f}x > {a.max_rtf:.1f}x：生成速度异常。"
                   f"先查卡/进程（nvidia-smi、ps）、重启 WSL/干净进程后再跑；"
@@ -218,6 +218,10 @@ def main():
             print("跳过", gi, flush=True)
             continue
         text = chunk_text(gi)
+        if len(text) > 300:
+            print(f"  [warn] chunk {gi} 文本 {len(text)} 字 > 300：VoxCPM2 单段上限 "
+                  f"max_len=2000，长上下文会变慢且有截断风险。"
+                  f"清单片建议在 project_config.GROUPS 里改成一场景一段（v41）。", flush=True)
         t = time.time()
         torch.manual_seed(SEED)
         o, _, _ = model.tts_model.generate_with_prompt_cache(

@@ -2,7 +2,7 @@
 
 > 本文件是 v38 重构时从 `SKILL.md` 原样拆出的（正文未改，只调整了标题层级）。规则编号只在 [rules.md](rules.md) 里维护，这里不重复条文。
 
-所有脚本都复制到项目目录里跑（`cp "$SKILL"/scripts/*.py "$PROJ"/`），和 `script_data.py` 放在一起；
+所有脚本都复制到项目目录里跑（`cp "$SKILL"/scripts/*.py "$PROJ"/ && cp "$SKILL"/scripts/*.sh "$PROJ"/`），和 `script_data.py` 放在一起；
 `voices/` 也要一起拷（内置 q1 音色）。默认假设 `audio/chunk_0..N.wav`、`out/`、Windows Python/ffmpeg。
 
 **重拷脚本时排除 `project_config.py`**：项目里那份带着本片的 `GROUPS` / `TEMPO_MAP` / `VOICE`，
@@ -23,6 +23,10 @@
   单独 `python skill_common.py` 什么都不做。
 - `templates/run_env.sh` — 项目环境模板：`VIDEO_*`、`VOX_MAX_RTF` 与 `WSLENV` 已经写好，只改 `<占位符>`。
   它把规则 33（漏登记就静默回落示例文案）和规则 55（路径变量别进 `WSLENV`）固化成了文件。
+- `tts_preflight.sh` — **v41 TTS 预检（不是门禁）**：WSL 里跑 `bash scripts/tts_preflight.sh --strict`，
+  检查 CPU 上有没有高占用的旧 python/ffmpeg、GPU 上有没有其他 compute app。v41 实测后台一个
+  CPU 进程会把 RTF 从 1.2x 拖到 7–11x；有高占用或占卡就退出 2。它不能放进 Windows Python 的
+  `check_all`，开 TTS 前手动跑；先清场，再 `tts_chunks.py --probe`。
 - `legacy/regen_chunk.py` — 旧版单段重生成，**新项目别用**（用 `regen_chunk2.py --post --target auto`）。
   留在 `scripts/legacy/` 是让老项目还能找到它；`cp scripts/*.py` 不会拷它。
 - `voice_plan.py` — **v39 候选全局选择（不是门禁）**：读 `audio/cand/`（按 manifest 的文本 sha1 过滤旧候选）、
@@ -39,6 +43,7 @@
 复制到项目里、和 `script_data.py` 放在一起；`voices/` 也要一起拷（内置 q1 音色）。默认假设 `audio/chunk_0..N.wav`、`out/`、Windows Python/ffmpeg；音色优先用 `audio/prompt_ref.wav`，没有就用 `voices/<VOICE>/`。
 
 - `scripts/tts_chunks.py` — VoxCPM2 长段配音（默认 q1 音色，自动套用 `voice.json` 的 atempo）。
+  **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；
   FAIL 时给出带 `--post --target <上一段 f0>` 的 regen 命令。
   **v39 加 `--probe` 速度预检**：约 10 秒测试句打 RTF；默认超过 `--max-rtf 10` 退出 2。
@@ -97,6 +102,7 @@
   `--speak 7.2 3.4` 可调阈值。**`check_cuts --fix` 之后必须再跑一次它。**
 - `scripts/build_audio_utils.py` — 垫乐、音效、混音、SRT、解说稿。
 - `scripts/build_audio_cont.py` — 连续音频 + 分轨 + `timeline.json`；切点吸附到开口。
+  **v41：全局吸附后再把每组首拍钉回 `offsets[gi]`**（首句轻声起音被漏检时，章节标签不会晚 1.65s）。
 - `scripts/patch_timeline.py` — **只改画面不重算时间**：把 `script_data` 的
   `layout/img/big/eyebrow/extras/**clip**` 同步进 `out/timeline.json`（并重写 srt / 解说稿），
   不碰 `build_audio_cont`，`fix_cps.py` 的切点不会被冲掉。**v33 起连 `clip` 一起同步**——
