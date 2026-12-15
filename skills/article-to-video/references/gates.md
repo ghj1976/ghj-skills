@@ -12,8 +12,15 @@ python check_all.py --phase pre      # 写 beat 之前：钩子 / 结构 / 白�
 python check_all.py --phase tts      # 配音之后：音色三关（都 PASS 才允许渲）
 python check_all.py --phase audio    # 对齐之后：切点 / 同步 / 整轨
 python check_all.py --phase visual   # 画面：配比 / 大字间距
+python check_all.py --phase pre_render  # 切点定稿后、渲染前：pre+tts+audio+visual 一起过
 python check_all.py --all            # 交付前全跑（含 qa_video）
 ```
+
+**渲前锁定（v40）**：`check_voice_drift` 用的是 `out/timeline.json` 的章边界。`check_cuts.py --fix`
+会把切点/章边界挪一点，章级 f0 读数可能因此变成 FAIL。所以改完切点之后、渲染之前，必须跑
+`--phase pre_render`（它会重跑音色三关、音频、画面），不要只看之前的 `--phase tts`。
+v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份音频变成 −15.0Hz FAIL，
+白渲了一遍；`pre_render` 就是治这个的。渲染后剩下的只该是 `qa_video`。
 
 输出是一张表：`<阶段> <脚本> PASS/FAIL/SKIP`，FAIL 时把它自己的 `[FAIL]` 行带出来；
 有 FAIL 退出码 1。`--json out/gates.json` 给脚本或人二次消费。老项目少了某个新脚本会显示 SKIP，不算失败。
@@ -40,8 +47,9 @@ python check_all.py --all            # 交付前全跑（含 qa_video）
 | final | `qa_video.py` | CFR 30fps；解码干净；无冻结；响度 | 编码层问题 |
 | 交付 | `check_title.py --file out/发布文案.md` | ≤16 字；只用平台白名单符号 | 标题发不出去 |
 
-改完一轮的画面/切点后，**按依赖顺序重跑**：`check_cuts --fix` → `check_sync` → 重渲 → `check_visual_mix`。
-`check_cuts --fix` 自己会造出"图先声后"，所以它之后必须再跑 `check_sync`（v28）。
+改完一轮的画面/切点后，**按依赖顺序重跑**：`check_cuts --fix` → `check_sync` →
+`check_all.py --phase pre_render` → 重渲。`check_cuts --fix` 自己会造出"图先声后"，所以它之后
+必须再跑 `check_sync`（v28）；任何一步让时间轴变了，都要重新执行 pre_render，不能再拿旧 PASS 当通行证。
 
 ## 阶段 6 — QA 与交付
 

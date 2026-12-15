@@ -11,6 +11,7 @@
   python check_all.py --phase tts      # 配音之后：音色三关
   python check_all.py --phase audio    # 对齐之后：切点/同步/整轨
   python check_all.py --phase visual   # 画面：配比/大字间距
+  python check_all.py --phase pre_render  # 切点定稿后、渲染前：pre+tts+audio+visual
   python check_all.py --all            # 交付前全跑（= --phase final，含 qa_video）
   python check_all.py --json out/gates.json --verbose
 
@@ -117,15 +118,23 @@ def run_one(phase, script, args):
 
 def main():
     ap = argparse.ArgumentParser(description="一条命令跑完门禁，按阶段分组汇总。")
-    ap.add_argument("--phase", choices=PHASE_NAMES + ["all"], default="all",
-                    help="只跑某个阶段；all / final = 全部 + qa_video（默认 all）")
+    ap.add_argument("--phase", choices=PHASE_NAMES + ["pre_render", "all"], default="all",
+                    help="只跑某个阶段；pre_render = 渲染前全部（不含 qa）；all / final = 全部 + qa_video")
     ap.add_argument("--all", action="store_true", help="等于 --phase all")
     ap.add_argument("--json", default=None, help="把结构化结果写到这个路径（如 out/gates.json）")
     ap.add_argument("--verbose", action="store_true", help="每行带上耗时和退出码")
     a = ap.parse_args()
 
     want = "final" if a.all else a.phase
-    phases = PHASES if want in ("all", "final") else [p for p in PHASES if p[0] == want]
+    if want == "pre_render":
+        # 渲前最后一遍：切点修完后，音色三关 + 音频 + 画面必须一起重跑。
+        # check_voice_drift 用的是时间轴里的章边界；只跑 --phase tts 会漏掉
+        # 「check_cuts --fix 改了切点，章级 f0 读数跟着变」这一类失败（v40 白渲一次）。
+        phases = [p for p in PHASES if p[0] != "final"]
+    elif want in ("all", "final"):
+        phases = PHASES
+    else:
+        phases = [p for p in PHASES if p[0] == want]
     if not phases:
         raise SystemExit(f"没有阶段 {want}")
 

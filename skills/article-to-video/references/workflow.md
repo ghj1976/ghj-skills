@@ -534,6 +534,24 @@ project/
 `tts_chunks --probe` + 默认 10x RTF 熔断、`regen_chunk2` 写 manifest 且接缝打分对齐门禁、
 `voice_plan.py` 一次按全片约束选候选。细节在 [history.md](history.md) 的 v39 补记。
 
+### v40：一条 2:56 的片子 1h50m 出片（含交付约 2h）——**约 60% 又花在音色，这次是 atempo 没先扫**
+
+| 阶段 | 用时（约） | 说明 |
+|---|---|---|
+| 开工/读文/结构/脚本/图片/预览 | 10 min | 正常 |
+| 第一轮 5 段配音 | 27 min | 正常；chunk0 报 FAIL 后仍把 5 段跑完 |
+| 种子重生成（4 轮） | 39 min | chunk0/2/3 seed20、chunk2/4 seed23、chunk4 seed21；单段 4–5min |
+| TEMPO_MAP 调试 + 多轮对齐/门禁 | 20 min | 最后才发现 atempo 能改成品 f0 读数；chunk2/3/4 靠 atempo 进带 |
+| 首轮渲染 + 切点后 drift 变了 + 重渲 | 10 min | 修切点改变章边界，`check_voice_drift` 由 PASS 变 FAIL，多渲一次 |
+| 最终 QA/封面/文档 | 14 min | 16 项全 PASS |
+
+根因不是“TTS 慢”一句能盖过去：**整批 seed22 生成后，没有先用 atempo 扫一遍，就逐段去换种子；
+而且把 `check_voice_drift --chunks` 的 PASS 当成最终结论——它不含时间轴，修完切点后章级读数会变。**
+落地见规则 106–108：`tempo_sweep.py`（重配前 1 分钟扫 atempo）、
+`check_all.py --phase pre_render`（切点定稿后、渲染前一起重跑音色/音频/画面）、
+“先分类再重配”的三张表顺序。下一次同类片子，先把 atempo 扫完，再决定是否花 4–5 分钟换种子；
+只跑一次整片渲染（`pre_render` 通过后）。
+
 ### 渲染加速做了什么（`scripts/render.py` 已内置）
 
 1. `image_card()` 的卡片（填底 + LANCZOS 缩放 + 模糊）按 `(img, y, h)` 缓存。原来每帧重做整套，

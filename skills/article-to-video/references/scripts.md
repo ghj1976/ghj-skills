@@ -9,9 +9,11 @@
 被模板覆盖后 `check_voice` 的 cps 会翻倍、`check_voice_joint` 的 atempo 全变 1.000，而且**不报错**。
 升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / render / tts_chunks` 这些。
 
-## 先看这几个（v38 新增，v39 加 voice_plan）
+## 先看这几个（v38 新增，v39 加 voice_plan，v40 加 tempo_sweep / pre_render）
 
-- `check_all.py` — **门禁总入口**：`--phase pre|tts|audio|visual|final|all`，一条命令跑完该阶段的全部门禁，
+- `check_all.py` — **门禁总入口**：`--phase pre|tts|audio|visual|pre_render|final|all`，一条命令跑完该阶段的全部门禁；
+  `pre_render` 在切点定稿后、渲染前把 pre+tts+audio+visual 一起重跑（含依赖时间轴章边界的音色漂移），
+  专治“修完切点、音色漂移结论变了还没发现就渲染”（v40）；
   打一张 `<阶段> <脚本> PASS/FAIL/SKIP` 表，FAIL 时带出它自己的 `[FAIL]` 行；`--json out/gates.json` 可二次消费；
   `--verbose` 打全量输出。缺脚本记 SKIP、超时记 FAIL，有 FAIL 退出码 1。判断以子进程输出里的 `RESULT:` 为准
   （`check_sync` / `check_title` 不打 RESULT，只看退出码）。用法见 [gates.md](gates.md)。
@@ -26,6 +28,11 @@
 - `voice_plan.py` — **v39 候选全局选择（不是门禁）**：读 `audio/cand/`（按 manifest 的文本 sha1 过滤旧候选）、
   计算处理后 f0 和 2.5s/6s 接缝，按参考 ±8%、相邻 ≤10Hz、全片 ≤18Hz、接缝 2.5s≥0.95（或 6s≥0.975）
   搜全局最优；`--apply` 写回 `chunk_i_raw.wav`。它只预测 f0/接缝，MFCC/LTAS/cps 仍以 `check_all` 为准。
+- `tempo_sweep.py` — **v40 atempo 预检（不是门禁）**：在给某段换种子（4–5 分钟）之前，直接用现有
+  `chunk_N_raw.wav` 扫一组 atempo（默认 0.90/0.94/0.98/1.02/1.04），逐行打成品 f0、与参考偏差、
+  与前后段差、段内 10s 极差、cps，并标出能同时过门的取值。适合“差几 Hz、不想重配”的场合；
+  选定后改 `project_config.TEMPO_MAP`，再 `clean_audio.py` + 三个音色门禁。atempo 不改真实音高，
+  只是让裁首尾/窗口覆盖到的文字变了，所以门禁读数会动；它不替代听感检查。
 
 ## 脚本
 

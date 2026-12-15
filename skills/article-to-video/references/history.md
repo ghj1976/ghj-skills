@@ -42,6 +42,7 @@
 | v37 | 开头不够吸引人，容易划走 | 开场没把原文的“劲”用上；梗被当场否掉 | 阶段 0.8 + `check_hooks.py`（规则 99–101） |
 | **v38** | （无成片被否）技能本体 3,260 行 / 307KB，一次加载就把上下文吃掉一大半；14 道门禁要记 14 条命令、46 个脚本各拷各的重复函数 | 技能是**长出来的**，不是设计出来的：每轮返工把结论追加到开头，历史、规则、排错表、清单各说一遍 | 拆成路由器 + 11 份按阶段读的 references；`check_all.py` 一条命令跑完门禁；`skill_common.py` 收掉门禁脚本的重复实现；`templates/run_env.sh` |
 | **v39** | 这一条为什么跑了 1 小时 47 分 | 2.5s 接缝窗对内容敏感（0.922 vs 6s 0.985）；0.77s 章尾残窗被量成 360Hz；TTS 从首轮 45s/段退化到后续约 6min/候选，还继续铺种子；候选靠人工对矩阵 | `check_voice_joint` 6s 兜底（`--min-cos-6s`）、`check_voice_drift --min-tail` 短窗过滤、`tts_chunks --probe` + RTF 10x 熔断、`regen_chunk2` manifest/接缝对齐、`voice_plan.py` 全局选（规则 102–105） |
+| **v40** | 这一条为什么又跑了 1 小时 50 分 | 约 60% 在音色：整批 seed22 后没先扫 atempo 就逐段换种子；atempo 会改变量到的成品 f0（裁首尾/窗口覆盖变了）；修切点后章级 drift 读数变，渲前没重跑音色三关，白渲一次 | `tempo_sweep.py`（换种子前先扫 atempo）、`check_all --phase pre_render`（切点定稿后渲前锁定）、先分类再重配（规则 106–108） |
 
 ### v39 补记：慢不是渲染，是音色返工
 
@@ -65,6 +66,37 @@
 RTF 10x 熔断、`regen_chunk2` 接缝打分与 manifest、`voice_plan` 全片约束选。
 验收：同一项目去掉 2.5s 的 0.15s 尾气口后，`check_voice_joint` 以 2.5s=0.922 / 6s=0.985
 通过（仅 WARN），`--min-cos-6s 1.0` 会回到 FAIL；`check_all --all` 16 项仍全 PASS。
+
+### v40 补记：2 小时里的 66 分钟，本来可以用 atempo 预检省掉
+
+18:03 开工，19:52 成片（1h50m），20:05 交付齐全（约 2h）。16 项门禁最终全 PASS，
+但中间白跑了一次渲染、做了 4 轮种子重生成：
+
+| 阶段 | 用时 | 说明 |
+|---|---|---|
+| 开工/读文/结构/脚本/图片/预览 | 约 5 min | 正常 |
+| 第一轮 5 段配音 | 27 min | chunk0 报 FAIL 后仍把 5 段跑完 |
+| 种子重生成（4 轮） | 39 min | chunk0/2/3 seed20；chunk2/4 seed23；chunk4 seed21；单次 4–5min |
+| TEMPO_MAP 调试 + 多轮 clean/对齐/门禁 | 约 20 min | 最后才发现 atempo 能改变量到的成品 f0 |
+| 首轮渲染 + 修切点后 drift 变了 + 重渲 | 约 10 min | `check_cuts --fix` 改章边界，`check_voice_drift` 由 PASS 变 FAIL；多渲一次 |
+| QA/封面/对照图/文档 | 约 13 min | 正常 |
+
+根因：
+1. **先换种子、后试 atempo。** 整批 seed22 生成后，chunk0/2/3/4 的音色问题逐个去重跑 seed，
+   每次 4–5 分钟；最后仍靠 atempo 才把 chunk2/3/4 的量测 f0 拉进带内（0.98→1.04 时
+   247→253.6Hz；1.04→0.95 时 257.2→252.8Hz；0.899→0.92 时 241.8→247.1Hz）。
+   **先把所有 atempo 选项扫一遍，再决定是否重配**，一张表 1 分钟，能先排除一大半返工。
+2. **TEMPO_MAP 改完，旧的音色结论没有立刻作废。** 每次改了 atempo 或裁切顺序，f0 的窗口读数
+   会变；必须重新 clean + 三关，不能拿旧 PASS 继续走。
+3. **渲前没有在切点定稿后再锁一次音色。** `check_voice_drift` 依赖 `timeline.json` 的章边界；
+   首轮渲前看的是 `--chunks`/旧边界的 PASS，`check_cuts --fix` 改章边界后变成 −15.0Hz FAIL，
+   白渲一次。新增 `check_all.py --phase pre_render`，把这一步固定成渲前命令。
+
+落地（v40）：`scripts/tempo_sweep.py`（换种子前扫 atempo）、`check_all.py --phase pre_render`
+（切点定稿后、渲染前一键重跑 pre+tts+audio+visual）、规则 106–108。
+**验收**：在本文这条 2:56 的项目上，`tempo_sweep.py --chunks 4` 能直接找出 0.92 让 f0=247.1Hz、
+Δ前=−5.7Hz、drift=28.9Hz；`check_all.py --phase pre_render` 在切点修完后仍能 15/15 PASS。
+如果以后再遇到“音色差几 Hz”，先跑它，再决定是否花 4–5 分钟换种子。
 
 ## 原始叙事（v1 → v37，原文）
 
