@@ -31,7 +31,8 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 |---|---|---|---|
 | pre | `check_hooks.py` | 钩子 ≥3 且含反差+冲突；第 1 拍锚词；`fancy` 早于 `plain`；梗不被同拍否定 | 开头划走（v37） |
 | pre | `check_structure.py --card` | `cast` ≤3、开场锚物、章节时间单调、每章首拍报号、章长差 ≤1.8 | 不熟的人 / 拼接感（v36） |
-| pre | `check_structure.py` | 承诺条数=章数；单章 ≤40s/≤8 拍；`groups` 装得下每章；handoff 覆盖率 ≥60% | 说三件讲七件（v11/v14/v16/v18） |
+| pre | `check_structure.py` | 承诺条数=章数；单章 ≤40s/≤8 拍；`groups` 装得下每章；handoff 覆盖率 ≥60%；章末问题不在下一章首拍重复（v42） | 说三件讲七件（v11/v14/v16/v18）；复读机（v42） |
+| pre | `check_flow.py` | 开场 >20s WARN / >26s FAIL（v42）；面板版式 extras 不得为空（v42） | 开场 25 秒划走；空白 KPI/面板 |
 | pre | `check_plain.py` | 行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章 | 太深奥看不懂（v35） |
 | pre | `check_pauses.py --no-audio` | 相邻分句不同头（<4 字相同） | 声音像叠在一起（v20） |
 | tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985 | 音色漂移（v34 改整段口径） |
@@ -42,7 +43,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | audio | `check_pauses.py` | 带句号的一拍内部 ≥0.15s 静音 | 复读机（v20） |
 | audio | `check_cuts.py` | 切点前 80ms ≤ −34dB；无「晚半句」 | 图比声早/晚（v15/v28） |
 | audio | `check_sync.py` | 每拍 3.4–7.2 字/秒；切点前是静音 | 切点被抢 / 图赖着（v28/v31） |
-| visual | `check_visual_mix.py` | 清晰图 ≥60%；`text` ≤8%；`list`/`layers` 0；同版式不连续 | 全是文字（v12） |
+| visual | `check_visual_mix.py` | 清晰图 ≥60%；`text` ≤8%；`list`/`layers` 0；GIF 必须走 clip（v42） | 全是文字（v12）；GIF 只动首帧（v42） |
 | visual | `check_text_gap.py` | 大字下划线到卡片顶 ≥12px | 压字（v26） |
 | final | `qa_video.py` | CFR 30fps；解码干净；无冻结；响度 | 编码层问题 |
 | 交付 | `check_title.py --file out/发布文案.md` | ≤16 字；只用平台白名单符号 | 标题发不出去 |

@@ -165,6 +165,40 @@ def check_handoffs(chs, scenes, beats, fails, warns):
         print()
 
 
+def check_question_once(chs, scenes, beats, fails):
+    """问题只在章末问一次，下一章首拍别再问一遍（v42）。
+
+    真实返工：第 1 件末问「一百六十处堆存场，靠人盯，盯得过来吗？」，
+    第 2 件首又原样问一遍；五处交接全部重复。观众听到的不是“递问题”，是“复读机”。
+    判据：handoff 带问号时，下一章首拍与它的最长公共子串覆盖率 ≥60% 判 FAIL。
+    下一章首拍应直接回答/给动作，问题只出现一次。
+    """
+    by_scene = {}
+    for b in beats:
+        by_scene.setdefault(b["scene"], []).append(b["text"])
+    rows = []
+    for i in range(len(chs) - 1):
+        h = (chs[i].get("handoff") or "").strip()
+        if not h or ("？" not in h and "?" not in h):
+            continue
+        nxt = by_scene.get(i + 1, [])
+        if not nxt:
+            continue
+        hn = _norm(h)
+        cov = _lcs(hn, _norm(nxt[0])) / max(1, len(hn))
+        rows.append((scenes[i]["label"], h, nxt[0], cov))
+        if cov >= 0.6:
+            fails.append(
+                f"scene {i}（{scenes[i]['label']}）的问题在下一章首拍又重复了（覆盖 {cov:.0%}）："
+                f"「{h}」→「{nxt[0][:28]}」。问题只在章末问一次，下一章首拍直接回答，"
+                f"别把同一个问句再念一遍（规则 115）")
+    if rows:
+        print("问题只问一次（章末问 → 下章首拍答）：")
+        for label, h, nf, cov in rows:
+            print(f"  {label[:18]:<20} {cov:5.0%}  {h[:22]} → {nf[:22]}")
+        print()
+
+
 def check_groups(struct, chs, beats, fails, warns):
     """路线图（分组）与章节必须字面对齐。
 
@@ -469,6 +503,7 @@ def main():
     print()
     # 4) 交接句必须念出来（v18）——「中间跳跃、突然换话题」就是这一项漏掉的
     check_handoffs(chs, scenes, beats, fails, warns)
+    check_question_once(chs, scenes, beats, fails)
 
     # 5) 路线图（分组）与章节字面对齐——「就两层 / 后面讲了好多」就是这一项漏掉的
     check_groups(struct, chs, beats, fails, warns)

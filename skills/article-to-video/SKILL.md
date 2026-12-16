@@ -53,6 +53,8 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 8. **图多字少**：清晰图镜头 ≥60%、`text` ≤8%；观众只看"这一秒画面里有没有事在发生"（规则 46）。
 9. **只改画面不重配**：`OVERRIDE` 冻 `text`，或 `patch_timeline.py` 同步 `img/layout/clip`（规则 42，v33）。
 10. **讲清楚比讲全更值时间**：砍支线、砍案例数、砍行话；"听懂了"才算过（规则 13/90/93–95）。
+11. **开场是钩子，不是背景片**：0–3 秒先把反差砸下来，3.15 亿方这类规模后移；开场 >20s 警告、>26s 判 FAIL；压短后章长差 >1.8 就先砍最长章（规则 114）。
+12. **交接问题只问一次**：上一章末拍问，下一章首拍直接答，别把同一个问句再念一遍（规则 115）；**文章 GIF 必须转 `clip`**，只当图片只会动首帧（规则 116）。
 
 ## 开工
 
@@ -111,12 +113,15 @@ work/<创建日>_<slug>/
 | 用户说 | 先跑 | 读 |
 |---|---|---|
 | 开头不吸引人 / 容易划走 / 太正式不好玩 | `check_hooks.py` | structure.md 阶段 0.8（含 v41 八卦体/悬念）… visual.md 开场铁律 |
+| 开头铺了 25 秒背景还没进正题 / 前 3 秒没反差 | `check_flow.py`（开场 >20s WARN / >26s FAIL） | structure.md 0.8 的 v42 补丁 |
 | 说三件事却讲了好几个 / 就两层后面讲好多 | `check_structure.py --card` | structure.md 阶段 0.9 |
 | 中间跳跃 / 突然换话题 | `check_structure.py`（handoff） | structure.md 0.9 三点七 |
+| 每章末的问题下一章开头又念一遍 / 像复读机 | `check_structure.py`（check_question_once） | structure.md 0.9「问题只问一次」 |
 | 不熟悉这个人 / 像素材拼接 | `check_flow.py` | structure.md（v36 一节） |
 | 太深奥 / 看不懂 | `check_plain.py` | structure.md（v35 讲透版） |
 | 图和话对不上 / 太早太晚 | `check_cuts.py` + `check_sync.py` → `beat_sheet.py` | troubleshooting.md |
 | 全是文字 / 像 PPT | `check_visual_mix.py` | visual.md 图要多、字要少 |
+| 文章里的 GIF 不动 / 声纳只显示首帧 | `check_visual_mix.py`（GIF 未走 clip 直接 FAIL） | visual.md「文章里的 GIF 是动画，不是图片」 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
 | 生成很慢 / 候选越跑越久 / RTF 7–11x | `tts_preflight.sh --strict` → `tts_chunks.py --probe` | audio.md（v41 规则 111、v39 规则 102–105） |
 | 音色差几 Hz / 不想再跑 5 分钟种子 | `tempo_sweep.py --chunks N`（先扫 atempo） | audio.md（v40 规则 106） |
@@ -135,7 +140,7 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–113（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–118（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |

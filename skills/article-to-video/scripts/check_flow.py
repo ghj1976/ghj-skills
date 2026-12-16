@@ -75,6 +75,9 @@ REL_NEAR = re.compile(r"(几天后|几天以后|没几天|当晚|当天夜里|�
 # 报号
 NUM_ORD = re.compile(r"第\s*([一二三四五六七八九十两\d]+)\s*(件|个|条|步|种|笔|层|部分)")
 
+# 这些版式的信息全在 extras 里；extras 丢了，render.py 只会画一个大字+空舞台。
+REQUIRED_EXTRAS = {"chat", "layers", "flow", "compare", "bars", "kpi", "list", "terminal"}
+
 
 def year_of(text):
     """从一句口播里抽"当前年份"：明写的年份优先，其次 N年后 / 第二年。"""
@@ -289,6 +292,25 @@ def main():
                 f"章长差 {ratio:.2f} 倍（scene {who_mx} {mx:.0f}s vs scene {who_mn} {mn:.0f}s）："
                 f"最长那章一定塞了两个问题，最短那章其实只是一句话。"
                 f"观众的原话是「后面讲了好多」，判据是这一行（规则 98）")
+
+    # 开场总长：0–3 秒给钩子之后，不该再铺 20 秒背景（v42）
+    opening = secs.get(0, 0)
+    if opening > 26:
+        fails.append(
+            f"开场 {opening:.0f}s > 26s：第 1 拍钩子之后还在铺背景，观众早划走了。"
+            f"把 3.15 亿方/300 米/一倒了之/给土剥皮这类背景移到正文，"
+            f"开场只留「钩子→认名字→悬念→路线图」（规则 114）")
+    elif opening > 20:
+        warns.append(
+            f"开场 {opening:.0f}s > 20s：钩子之后尽量 20 秒内进第一件（规则 114）")
+
+    # 面板版式必须有 extras；丢了 extras 会得到空白 KPI / 空白对比 / 空白流程（v42）
+    empty = [b for b in beats if b["layout"] in REQUIRED_EXTRAS and not b.get("extras")]
+    if empty:
+        fails.append(
+            "这些面板版式的 extras 是空的：" + "、".join(b["id"] + "(" + b["layout"] + ")" for b in empty[:8])
+            + "——render.py 只会画大字和空舞台。检查 beat 元组：图片后依次是 note、clip 布尔、extras；"
+              "不要在 note 后多插一个标签字符串，否则 extras 会错位成 False（规则 118）")
 
     return report(fails, warns, fail_lead="\n", pass_lead="\n",
                   fail_fmt="FAIL（{f} 项）—— 先改开场/时间线/报号，再动配音",

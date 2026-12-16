@@ -120,6 +120,16 @@ def main():
     if dup:
         warns.append("同一版式连续出现：" + "、".join(f"{x}→{y}({k})" for x, y, k in dup[:6]))
 
+    # 5b) GIF 是动画：不转 clip 就只会显示首帧（v42）
+    gif_stills = [b for b in beats
+                  if str(b.get("img") or "").lower().endswith(".gif") and not b.get("clip")]
+    if gif_stills:
+        fails.append(
+            "这些镜头用了 GIF 但没有走动态片段（clip）："
+            + "、".join(b["id"] for b in gif_stills[:8])
+            + "——render.py/PIL 只取首帧，声纳/监测动画会不动。"
+              "先把 GIF 转成循环 MP4，再 make_clips.py 切成 clips/<beat_id>/ 并标 clip=True（规则 116）")
+
     # 6) full 卡喂 16:9 会留黑边（画面一点没变大）
     for b in beats:
         if b["layout"] != "full":

@@ -225,6 +225,31 @@ python -c "import script_data as d; bs=d.flatten(); print(len(bs),
 3. **图表版式按语义挑图**：讲成本就垫账单图、讲基准就垫评分板图；宁可重复，不要让“讲成本”垫一张团队合影。
 4. **`data` 卡留给纯数字**（1/8、80/90），它是唯一该纯色底的版式，也是全片节奏的呼吸点。
 
+### 文章里的 GIF 是动画，不是图片（v42）
+
+**触发**：文章配图里有一张 `.gif`，例如声纳监测（480×240、65 帧、80ms/帧、总 5.2 秒）。
+`render.py` 的 `Image.open` 只取首帧；若把 GIF 写成普通 `card`，观众看到的是“数据在跳、
+画面不动”，比没有这张图还出戏。`check_visual_mix.py` 现在对“用了 `.gif` 且没有 `clip`”直接 FAIL。
+
+```bash
+# ① GIF 转 10 秒循环 MP4；保留 2:1 画幅，上下小留黑，不裁声纳画面
+ffmpeg -y -stream_loop -1 -i assets/img09.gif \
+  -vf "fps=30,scale=1080:540:flags=lanczos,pad=1080:608:0:34:black" \
+  -t 10 -an -c:v libx264 -pix_fmt yuv420p -crf 16 -preset veryfast assets/sonar_loop.mp4
+
+# ② 在 script_data.py 写 VIDEO_SRC + CLIP_SRC，beat 元组图片后加 "", True
+#    VIDEO_SRC = "assets/sonar_loop.mp4"
+#    CLIP_SRC = {"05_02": (0.0, 5.66)}      # 终点 = 该 beat 的时长
+# ③ 切帧并按实际时长核对
+python make_clips.py
+cat clips/05_02/meta.json
+```
+
+**三条边界**：① 先量 GIF 帧数/每帧时长，再定循环；源只有 5.2 秒、beat 5.66 秒时，
+先做 10 秒循环再按 beat 时长切，`frames ≈ 30 × beat 秒`，渲染时 1:1 播放；
+② 源图 2:1 就保留 2:1（上下小留黑），不要为了塞满 16:9 卡裁掉声纳两端；
+③ 抽两帧看目标是否真的移动，再查 `check_visual_mix` 的“动态片段”计数。
+
 ### 代码 / 终端画面：自己画，别截图（v20）
 
 文章里出现「11 行代码」这种该给观众看原文的时刻，**不要截网页/编辑器**：字小、行距乱、
@@ -560,4 +585,3 @@ cp scripts/make_action_hook.py 项目/make_action_hook.py   # 改 CONFIG 就能�
   比“同图放大 2.2 倍模糊填空”干净得多——后者会把白底上的彩色装饰拉成刺眼色块。
 
 `scripts/render.py` 是可直接用的竖屏渲染器。首次渲染前改项目副本里的 `BRAND`、`TITLE_MAIN`、`TITLE_SUB`、`TITLE_KICKER`、`TITLE_CREDIT`、`END_L1/L2/Q/CTA/SOURCE`、`DATA_SOURCE`，或设置对应的 `VIDEO_*` 环境变量；开场第一句就是钩子/原声时设 `VIDEO_NO_TITLE=1` 跳过那 1 秒标题卡。不要带着示例品牌名出片。
-
