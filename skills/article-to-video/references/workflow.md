@@ -21,7 +21,7 @@
 | 2.5 清理 | `clean_audio.py` 处理过的长段 | 段首无瞬态、长停顿 ≤0.55s、语速统一；每段只做一次 atempo（≥0.80） |
 | 3 音频 | 连续 `narration.wav`、音乐/音效、混音 | `check_audio.py` PASS：开头无瞬态、无爆音、切点=开口、−16 LUFS |
 | 4 对齐 | `asr_times.json`、`timeline.json` | 切点 = 下一句开口；**`align_asr2.py`（拼音）为默认**；切点漂移用 `fix_cps.py`（按字/秒越界，规则 56），`fix_boundaries.py` 只作兜底；**渲之前跑 `check_cuts.py`**（切点前 80ms 必须 ≤ −34dB，规则 62）+ **`check_pauses.py`**（带句号的一拍内部 ≥0.15s 静音、相邻分句不同头，规则 71）+ **`check_sync.py`**（这一拍分到的语速 3.4–7.2 字/秒；越界用 `fix_sync.py --fix`，再回头重跑 `check_cuts`） |
-| 5 渲染 | 1080×1920 或 1920×1080 MP4 | 每个镜头都在动，无叠化，配图逐句对得上；**有清晰图片的镜头 ≥60%、`text` ≤8%**（`check_visual_mix.py`），纯色文字卡 ≤20%，`check_text_gap.py` PASS（大字离画面 ≥12px）；**听得懂**：`check_plain.py` PASS（行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章） |
+| 5 渲染 | 1080×1920 或 1920×1080 MP4 | 每个镜头都在动，无叠化，配图逐句对得上；**有清晰图片的镜头 ≥60%、`text` ≤8%**（`check_visual_mix.py`），纯色文字卡 ≤20%，`check_text_gap.py` PASS（大字离画面 ≥12px）；**听得懂**：`check_plain.py` PASS（行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章 / 外来典故先交底） |
 | 6 QA | 自动报告、截图、README | CFR、解码干净、无冻结窗口 |
 
 ## 工作目录规范：一个项目一个目录（v17 新增）

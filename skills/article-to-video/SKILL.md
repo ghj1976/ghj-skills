@@ -52,7 +52,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 7. **切点 = 下一句开口**；`check_cuts --fix` 之后先 `check_sync`，再跑 `check_all --phase pre_render` 锁定音色/音频/画面，然后再渲（规则 2/62，v28；v40）。
 8. **图多字少**：清晰图镜头 ≥60%、`text` ≤8%；观众只看"这一秒画面里有没有事在发生"（规则 46）。
 9. **只改画面不重配**：`OVERRIDE` 冻 `text`，或 `patch_timeline.py` 同步 `img/layout/clip`（规则 42，v33）。
-10. **讲清楚比讲全更值时间**：砍支线、砍案例数、砍行话；"听懂了"才算过（规则 13/90/93–95）。
+10. **讲清楚比讲全更值时间**：砍支线、砍案例数、砍行话、**外来典故先交底**（一磅肉要说出《威尼斯商人》的剧情）；"听懂了"才算过（规则 13/90/93–95/120）。
 11. **开场是钩子，不是背景片**：0–3 秒先把反差砸下来，3.15 亿方这类规模后移；开场 >20s 警告、>26s 判 FAIL；压短后章长差 >1.8 就先砍最长章（规则 114）。
 12. **交接问题只问一次**：上一章末拍问，下一章首拍直接答，别把同一个问句再念一遍（规则 115）；**文章 GIF 必须转 `clip`**，只当图片只会动首帧（规则 116）。
 
@@ -119,6 +119,7 @@ work/<创建日>_<slug>/
 | 每章末的问题下一章开头又念一遍 / 像复读机 | `check_structure.py`（check_question_once） | structure.md 0.9「问题只问一次」 |
 | 不熟悉这个人 / 像素材拼接 | `check_flow.py` | structure.md（v36 一节） |
 | 太深奥 / 看不懂 | `check_plain.py` | structure.md（v35 讲透版） |
+| 某个典故/梗观众听不懂（一磅肉、潘多拉…） | `check_plain.py` | structure.md（v44 外来典故先交底） |
 | 图和话对不上 / 太早太晚 | `check_cuts.py` + `check_sync.py` → `beat_sheet.py` | troubleshooting.md |
 | 全是文字 / 像 PPT | `check_visual_mix.py` | visual.md 图要多、字要少 |
 | 文章里的 GIF 不动 / 声纳只显示首帧 | `check_visual_mix.py`（GIF 未走 clip 直接 FAIL） | visual.md「文章里的 GIF 是动画，不是图片」 |
