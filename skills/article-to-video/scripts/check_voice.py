@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
 """量一量配音到底像不像选定的音色，避免“听不出来但观众觉得不对”。
 
-检查五件事：
+检查六件事：
   1. 每段基频中位数是否落在参考音 ±8% 的区域内（默认；不是 ±18%——实测
      262Hz vs 参考 239Hz 只差 10%，但听感已经是“换了个人的开头”）；
   2. 段间基频极差 ≤18Hz（默认；超过就是章与章之间换人）；
   3. 每段与参考音的长时平均频谱（LTAS）相关 ≥0.90；
   4. 每段与参考音的 MFCC 说话人相似度 ≥0.985（同一个人，不看音区）；
   5. 语速：字/秒（含停顿）落在 4.0–7.5；同时打印静音占比。
+  6. **段间语速一致**（v43）：每段 cps 相对全片中位偏离 >12% WARN / >18% FAIL。
+     音色过关但某一段整体快一档，观众听到的是“突然加速”，f0/MFCC 完全不报。
+     控制的是 cps，不是 atempo：各段自然语速本来就不同，atempo 允许不同，
+     但成品 cps 必须落在同一条带里。**没有重配需求时，默认全片统一 TEMPO**；
+     只为躲测量窗口（尾窗 f0 等）去改某段 atempo，不算“特殊情况”。
 
 另外两件事（不达标只是警告，FAIL 仍由上面五条决定）：
   - 项目 TEMPO / TEMPO_MAP 里任何一段 <0.80：减速超过 20% 会明显改变音色，
@@ -60,6 +65,10 @@ def main():
     ap.add_argument("--f0-tol", type=float, default=0.08, help="基频允许偏离参考的百分比（默认 0.08）")
     ap.add_argument("--spread", type=float, default=18.0, help="段间基频极差上限 Hz（默认 18）")
     ap.add_argument("--mfcc-min", type=float, default=0.985, help="与参考的 MFCC 相似度下限（默认 0.985）")
+    ap.add_argument("--cps-warn", type=float, default=0.12,
+                    help="某段 cps 相对全片中位偏离超过多少报 WARN（默认 0.12）")
+    ap.add_argument("--cps-fail", type=float, default=0.18,
+                    help="某段 cps 相对全片中位偏离超过多少判 FAIL（默认 0.18）")
     ap.add_argument("--f0-window", type=float, default=0.0,
                     help="0 = 判据用整段 f0（v34 起的默认口径）；>0 = 只用前 N 秒（旧口径，仅对照）")
     a = ap.parse_args()
@@ -165,6 +174,43 @@ def main():
         if bad:
             ok = False
         rows.append((c.name, dur, cps, f0, r, sim))
+
+    # ── v43：段间语速一致性 ────────────────────────────────────────────
+    # 为什么单列：这条片子的音色三关全 PASS，观众却说“最后 10 秒突然加快”。
+    # 原因是 chunk_4 的 atempo=1.0（其余段 0.92），结尾 7.0 字/秒；
+    # check_sync 只拦单拍 >7.2，f0/MFCC 也都在带内，于是整段快一档没人报。
+    cps_list = [r[2] for r in rows if r[2] > 0]
+    film_cps = float(np.median(cps_list)) if cps_list else 0.0
+    if film_cps:
+        devs = [(abs(c - film_cps) / film_cps, r[0], c) for r in rows for c in [r[2]]
+                if c > 0]
+        worst = max(devs, key=lambda x: x[0])
+        print(f"\n语速一致性：全片中位 {film_cps:.2f} 字/秒；"
+              f"最慢 {min(cps_list):.2f} / 最快 {max(cps_list):.2f} "
+              f"（偏离 {worst[1]} {worst[2]:.2f} 字/秒，{worst[0]:.0%}；"
+              f"WARN >{a.cps_warn:.0%} / FAIL >{a.cps_fail:.0%}）")
+        for dev, name, c in devs:
+            if dev > a.cps_fail:
+                ok = False
+                print(f"  FAIL {name}：{c:.2f} 字/秒，比全片中位 {film_cps:.2f} "
+                      f"偏 {c - film_cps:+.2f}（{dev:.0%}）——这一章整体快/慢一档，"
+                      f"观众会听成“突然加速”或“突然拖住”。"
+                      f"先检查各段 atempo 是否统一，再考虑重配该段；"
+                      f"只为躲 f0 尾窗去改 atempo 不算理由")
+            elif dev > a.cps_warn:
+                print(f"  WARN {name}：{c:.2f} 字/秒，比全片中位 {film_cps:.2f} "
+                      f"偏 {c - film_cps:+.2f}（{dev:.0%}）；听一遍这一段和相邻章")
+
+    # atempo 本身只做参考：各段自然语速不同，允许逐段微调；但“默认统一”要能看出来。
+    try:
+        import project_config as _pc
+        _tmap = getattr(_pc, "TEMPO_MAP", None) or {}
+        _tvals = [float(v) for v in _tmap.values()]
+        if len(_tvals) >= 2 and max(_tvals) - min(_tvals) > 0.05:
+            print(f"  WARN 各段 atempo 不一致（{min(_tvals):.2f}–{max(_tvals):.2f}）："
+                  f"默认全片统一 TEMPO；只有重配后校正音色且 cps 仍在带内才逐段改")
+    except Exception:
+        pass
 
     spread = max(f0s) - min(f0s)
     print(f"参考音区 {lo:.0f}–{hi:.0f}Hz（±{a.f0_tol:.0%}）；段间基频极差 {spread:.1f}Hz（阈值 ≤{a.spread:.0f}）")

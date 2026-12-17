@@ -35,7 +35,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | pre | `check_flow.py` | 开场 >20s WARN / >26s FAIL（v42）；面板版式 extras 不得为空（v42） | 开场 25 秒划走；空白 KPI/面板 |
 | pre | `check_plain.py` | 行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章 | 太深奥看不懂（v35） |
 | pre | `check_pauses.py --no-audio` | 相邻分句不同头（<4 字相同） | 声音像叠在一起（v20） |
-| tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985 | 音色漂移（v34 改整段口径） |
+| tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985；**段间 cps 偏离全片中位 >12% WARN / >18% FAIL**（v43） | 音色漂移（v34 改整段口径）；某段整体快/慢一档（v43） |
 | tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 2.5s 余弦 ≥0.95（2.5s 低但 6s ≥0.975 只 WARN）；atempo ≥0.80 | 拼接处换人（v27）；2.5s 内容边界误报（v39） |
 | tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz；尾窗 <2s 不参与 | 收尾变尖（v34）；0.77s 残窗误报（v39） |
 | 自检 | `tts_chunks.py --probe` | RTF = 生成耗时/音频时长 ≤10（默认；0 关闭）；正式段 RTF 也打印；**不在 check_all 里，开跑前手动跑** | 生成突然变慢（v39） |
