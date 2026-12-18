@@ -168,6 +168,9 @@ def main():
                     default=float(os.environ.get("VOX_MAX_RTF", "10")),
                     help="生成耗时/音频时长 的上限倍率（默认 10；0=不限制；"
                          "环境变量 VOX_MAX_RTF 可覆盖）")
+    ap.add_argument("--stop-on-fail", action="store_true",
+                    help="某段整段 f0 检查不合格就停，不再继续烧后面的段（v46；"
+                         "多段长片建议开，避免后段注定要重配还继续生成）")
     a = ap.parse_args()
     if not Path(PROMPT).exists():
         raise SystemExit(
@@ -262,6 +265,11 @@ def main():
                 if peer is not None:
                     cmd += f" --target {peer:.0f}"
                 print(f"  << FAIL：{'；'.join(bad)} → {cmd}", flush=True)
+                if a.stop_on_fail:
+                    print(f"  << STOP：本段不合格，后面还没生成的段不再烧（--stop-on-fail）。"
+                          f" 先把 seed 候选一次跑齐，再 clean_audio 复核；"
+                          f"要恢复连跑去掉该开关。", flush=True)
+                    return 3
             else:
                 print("  << ok", flush=True)
             done.append((gi, f0))

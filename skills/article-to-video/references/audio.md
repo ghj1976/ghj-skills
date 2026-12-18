@@ -31,6 +31,52 @@ Python（卷积）时，7 段连续生成每段 3–6 分钟、RTF **7–11x**�
 看 CPU 上有没有旧 python / ffmpeg、显存里有没有别的 compute app；有就先清场，再跑 `--probe`。
 `nvidia-smi` 只告诉你 GPU 空着，不告诉你 CPU 被谁占了。
 
+**v46 的种子搜索成本账：慢的不是模型，是一条一条抽种子。** 2026-12-18《被锁在1999的AI》
+（5 段、2:22.6、16 项门禁全 PASS）实测：全流程约 1h45，其中 **TTS 约 50 分钟**，终版渲染只有
+**2.4 分钟**。首轮 5 段（seed 22）共 17 分钟，RTF 7.9–8.2x；之后为了音色又跑了 **9 次完整重生
+（每次 3–4 分钟）＋1 次中途取消**，约 33 分钟，外加多次重载模型。最终要动的是 4 段（chunk_1
+没动），其余时间花在“试一个种子 → 看结果 → 再试一个”的串行抽签上。
+
+根因不是 `preferred_seed` 选错了，而是 **seed 的影响随文本变**：同一个 q1、同一个 seed 22，
+本片五段成品的整段 f0 分别是 **230 / 246 / 262 / 268 / 263Hz**；长段、问句和情绪重音都会把
+f0 推上去。`voice.json` 里的 `preferred_seed` 只能当**起点**，不能当五段的统一保证。
+（`voices/q1/voice.json` 的 `seed_note` 已补这条。）
+
+还有两个会把“看起来快好了”变成白跑的坑：
+
+1. **首轮不 fail-fast。** chunk_2 在 22:19 已经打 FAIL，`tts_chunks.py` 仍继续生成 chunk_3/4；
+   这两段后来都因为 f0 偏高被丢弃，白烧约 7 分钟。现在用 `--stop-on-fail`：第一处整段 f0 不合格
+   就停，后面还没生成的段不再烧。它只停“后续新段”，当前不合格段会保留（可能要留作候选/对照）。
+2. **用 TTS 刚出来的 f0 选种，而不是 clean 后的 f0。** `clean_audio.py` 会裁首尾、压停顿，量到的
+   整段 f0 能移动几 Hz：本片 chunk_0 从 239.0→236.7（atempo 0.92）、chunk_2 从 251.0→254.3、
+   chunk_3 从 253.5→255.0。按未清理读数选出的组合，清理后可能从 17.9Hz 变成 18.3Hz 极差，直接
+   FAIL。**候选比较必须用 `regen_chunk2.py --post` 或 clean 之后的读数。**
+
+v46 推荐顺序（硬约束只有四个：参考 ±8%、相邻 ≤10Hz、全片段间 ≤18Hz、段内 10s 极差 ≤40Hz）：
+
+```bash
+# 1) 首轮先 freeze 文案，再 fail-fast；第一处 FAIL 就停
+python tts_chunks.py --stop-on-fail
+
+# 2) 把还没稳的段一次性跑多候选（一个进程只加载一次模型；别每种子开一个进程）
+python regen_chunk2.py --chunks 2,3,4 --seeds 24,26,20 --post --target auto
+python voice_plan.py --apply
+
+# 3) 以清理后的成品读数收口；三关一起跑
+python clean_audio.py
+python check_voice.py && python check_voice_joint.py && python check_voice_drift.py --chunks
+```
+
+- 本片最终可用组合：chunk 0–4 = seed **24 / 22 / 26 / 24 / 24**，成品 f0 = **238.7 / 245.6 /
+  254.3 / 255.0 / 251.4Hz**，全片极差 16.3Hz。chunk_2 的 seed24 虽然 f0 只有 235.9Hz，但段内
+  10s 极差 44.9Hz >40Hz，仍不能用；**别只看 f0**。
+- 如果每段都已合格、只差 **0.1–0.5Hz** 就极差 FAIL，可以用 `TEMPO_MAP` 做 **0.005–0.01** 的收尾
+  微调（本片 chunk_0 用 0.925 把 236.7 抬到 238.7，全片极差 18.3→16.3）；超过 1Hz 的差距走重配，
+  不要拿 atempo 硬拉。
+- **TTS 开始后不要改口播文案。** 本片在配音进行中给收尾补了 1 拍“可检验的诚实”，chunk_4 的
+  文本变了，无论音色如何都必须重配；如果一开始就冻结，能少等一轮。改文案 → 该 chunk 的候选全部
+  失效（manifest 的 sha1 会拦住旧候选）。
+
 ## 阶段 2 — 配音
 
 有 VoxCPM2 就用。注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：

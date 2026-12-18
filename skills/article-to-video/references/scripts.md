@@ -32,6 +32,8 @@
 - `voice_plan.py` — **v39 候选全局选择（不是门禁）**：读 `audio/cand/`（按 manifest 的文本 sha1 过滤旧候选）、
   计算处理后 f0 和 2.5s/6s 接缝，按参考 ±8%、相邻 ≤10Hz、全片 ≤18Hz、接缝 2.5s≥0.95（或 6s≥0.975）
   搜全局最优；`--apply` 写回 `chunk_i_raw.wav`。它只预测 f0/接缝，MFCC/LTAS/cps 仍以 `check_all` 为准。
+  **v46 用法**：先 `regen_chunk2.py --chunks <还没稳的段> --seeds 24,26,20 --post` 一次跑齐
+  （一个进程、只加载一次模型），再 `voice_plan.py --apply` 全局选；不要单种子一次次重生。
 - `tempo_sweep.py` — **v40 atempo 预检（不是门禁）**：在给某段换种子（4–5 分钟）之前，直接用现有
   `chunk_N_raw.wav` 扫一组 atempo（默认 0.90/0.94/0.98/1.02/1.04），逐行打成品 f0、与参考偏差、
   与前后段差、段内 10s 极差、cps，并标出能同时过门的取值。适合“差几 Hz、不想重配”的场合；
@@ -49,6 +51,8 @@
   **v39 加 `--probe` 速度预检**：约 10 秒测试句打 RTF；默认超过 `--max-rtf 10` 退出 2。
   正式段也打 `rtf`，超过阈值会在当前段写完后停下（`--max-rtf 0` 关闭）。RTF 异常先查卡/进程，
   别再铺开跑种子网格。
+  **v46 加 `--stop-on-fail`**：整段 f0 不合格就退出 3，不再生成后面的段；首轮多段片建议开。
+  它保留当前不合格段（便于对照），只省掉后面注定要重配的生成。
 - `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。
 - `scripts/regen_chunk2.py` — **音色漂移主力**：每段按 4 个种子生成，候选落 `audio/cand/`。
   v34 新增 `--post`（候选先跑 atempo+裁首尾+压停顿再量 f0——raw 与成品的前 20 秒覆盖的不是同一段文字，
