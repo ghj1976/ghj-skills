@@ -415,7 +415,7 @@ def draw_text_layout(frame, b, lt):
 # 不依赖图片的“程序画”版式：数据/文案写在 beat 的 extras（元组第 10 位）里。
 # 这些镜头一律用深色渐变底，不拿配图当背景——它们读起来是界面/图表，不是照片。
 STAGE_LAYOUTS = ("chat", "layers", "flow", "compare", "bars", "kpi",
-                 "list", "terminal", "quote")
+                 "list", "terminal", "quote", "table")
 STAGE_TOP = 536
 STAGE_BOT = 1180
 
@@ -427,7 +427,7 @@ STAGE_BOT = 1180
 #     否则图表和画面互相抢；压暗 + 高斯模糊后只保留运动感。
 CLIP_WINDOW_LAYOUTS = {"text", "quote", "data"}
 CLIP_BG_LAYOUTS = {"list", "compare", "bars", "kpi",
-                   "chat", "flow", "layers", "terminal"}
+                   "chat", "flow", "layers", "terminal", "table"}
 WIN_Y, WIN_H = 470, 764          # 满幅原片窗口（1080 × 764 = 1.414:1，不裁不拉伸）
 
 
@@ -893,6 +893,239 @@ def draw_list(frame, b, lt):
                font=font(23, False), fill=(136, 148, 166))
 
 
+TONE_COLORS = {
+    "dead": (255, 132, 118),
+    "pivot": (255, 196, 110),
+    "exit": (128, 206, 255),
+    "good": (126, 220, 170),
+}
+
+
+def _tone(tone, ac):
+    return TONE_COLORS.get(str(tone or ""), ac)
+
+
+def _table_title(d, ex, ac):
+    """表格上方的标题/备注；返回表格起点 y。"""
+    title = ex.get("title")
+    note = ex.get("note")
+    if not title and not note:
+        return STAGE_TOP + 8
+    if title:
+        f = font(29)
+        d.text((60, STAGE_TOP + 6), ellip(str(title), f, 700), font=f,
+               fill=(236, 242, 250))
+        bb = d.textbbox((60, STAGE_TOP + 6), str(title), font=f)
+        d.rectangle([60, bb[3] + 8, 104, bb[3] + 12], fill=ac)
+    if note:
+        nf = font(21, False)
+        d.text((1020, STAGE_TOP + 14), ellip(str(note), nf, 400), font=nf,
+               fill=(140, 152, 170), anchor="ra")
+    return STAGE_TOP + 56
+
+
+def _table_grid(frame, b, lt, ex):
+    """标准表格：表头 + 行 + 可选序号；ledger 把第 2 列放大成主数字。
+
+    extras = {"style":"roster|ledger","title","note","index":true,
+              "columns":["赛道","公司","结局"],
+              "widths":[0.26,0.34,0.40],
+              "rows":[{"cells":[...],"tone":"dead|pivot|exit"}],
+              "note":"..."}
+    """
+    ac = accent(b)
+    d = ImageDraw.Draw(frame)
+    cols = ex.get("columns") or []
+    rows = ex.get("rows") or []
+    cells_max = max([len(r.get("cells") or []) for r in rows] + [0])
+    ncol = max(1, len(cols), cells_max)
+    n = max(1, len(rows))
+    top = _table_title(d, ex, ac)
+    header_h = 44 if cols else 0
+    avail = STAGE_BOT - top - header_h - 6
+    ledger = str(ex.get("style") or "") == "ledger"
+    row_h = min(116 if ledger else 96, max(34, int(avail / n)))
+    idx = bool(ex.get("index"))
+    index_w = 56 if idx else 0
+    x0, x1 = 60, 1020
+    total_w = (x1 - x0) - index_w
+    widths = list(ex.get("widths") or [1.0] * ncol)
+    widths = (widths + [1.0] * ncol)[:ncol]
+    if sum(widths) <= 0:
+        widths = [1.0] * ncol
+    ws = [w / sum(widths) * total_w for w in widths]
+    xs = [x0 + index_w]
+    for w in ws:
+        xs.append(xs[-1] + w)
+    if cols:
+        d.rounded_rectangle([x0, top, x1, top + header_h], radius=14,
+                            fill=(28, 34, 47), outline=(52, 64, 82), width=1)
+        for j, c in enumerate(cols):
+            fh = font(21, False)
+            d.text((xs[j] + 14, top + header_h / 2), ellip(str(c), fh, ws[j] - 26),
+                   font=fh, fill=(150, 163, 182), anchor="lm")
+    base = top + header_h
+    for i, r in enumerate(rows):
+        y = base + i * row_h
+        a = clamp01((lt - i * 0.035) / 0.22)
+        if a <= 0:
+            continue
+        off = int(6 * (1 - a))
+        fill = (21, 27, 39) if i % 2 == 0 else (16, 21, 31)
+        d.rectangle([x0 + 1, y + off, x1 - 1, y + row_h + off - 2], fill=fill)
+        d.line([(x0 + 1, y + row_h + off - 2), (x1 - 1, y + row_h + off - 2)],
+               fill=(36, 44, 58), width=1)
+        if idx:
+            d.text((x0 + 16, y + row_h / 2 + off), f"{i + 1:02d}",
+                   font=font(20, False), fill=(106, 120, 141), anchor="lm")
+        cells = r.get("cells") or []
+        tone = _tone(r.get("tone"), ac)
+        for j in range(min(ncol, len(cells))):
+            cell = str(cells[j])
+            if ledger and j == 1:
+                f, col = font(38), ac
+            elif j == 1:
+                f, col = font(25), (238, 244, 251)
+            elif j == 0:
+                f, col = font(23, False), (170, 182, 200)
+            else:
+                f, col = font(23, False), (206, 214, 228)
+            if j == ncol - 1 and r.get("tone"):
+                col = tone
+            d.text((xs[j] + 14, y + row_h / 2 + off), ellip(cell, f, ws[j] - 28),
+                   font=f, fill=col, anchor="lm")
+    note = ex.get("note")
+    if note:
+        d.text((60, STAGE_BOT - 6), ellip(str(note), font(22, False), 930),
+               font=font(22, False), fill=(140, 152, 170))
+
+
+def _table_cards(frame, b, lt, ex):
+    """卡片表：每行一张横卡，适合 2–3 家公司的“同类死法”清单。
+
+    extras = {"style":"cards","title","rows":[
+        {"head":"OpenAI Atlas","sub":"AI 浏览器 · 存活 292 天后下线",
+         "tag":"入口","tone":"dead"}]}
+    """
+    ac = accent(b)
+    d = ImageDraw.Draw(frame)
+    rows = ex.get("rows") or []
+    top = _table_title(d, ex, ac)
+    n = max(1, len(rows))
+    gap = 14
+    avail = STAGE_BOT - top - 6
+    ch = min(196, max(112, int((avail - gap * (n - 1)) / n)))
+    for i, r in enumerate(rows):
+        a = clamp01((lt - i * 0.12) / 0.3)
+        if a <= 0:
+            continue
+        y = top + i * (ch + gap)
+        off = int(14 * (1 - a))
+        tone = _tone(r.get("tone"), ac)
+        d.rounded_rectangle([60, y + off, 1020, y + ch + off], radius=20,
+                            fill=(20, 26, 38), outline=(54, 66, 84), width=2)
+        d.rounded_rectangle([60, y + off + 18, 71, y + ch + off - 18], radius=5,
+                            fill=tone)
+        tag = r.get("tag")
+        if tag:
+            tf = font(20, False)
+            tw = tf.getlength(str(tag)) + 24
+            d.rounded_rectangle([1000 - tw, y + off + 18, 1000, y + off + 52],
+                                radius=17,
+                                fill=(int(tone[0] * 0.13) + 10, int(tone[1] * 0.13) + 10,
+                                      int(tone[2] * 0.13) + 14),
+                                outline=tone, width=1)
+            d.text((1000 - tw + 12, y + off + 35), str(tag), font=tf, fill=tone,
+                   anchor="lm")
+        hf = font(36)
+        d.text((94, y + off + 22), ellip(str(r.get("head", "")), hf, 780), font=hf,
+               fill=(240, 245, 252))
+        sf = font(24, False)
+        yy = y + off + 84
+        for ln in fit_lines(str(r.get("sub", "")), sf, 860, 2):
+            d.text((94, yy), ln, font=sf, fill=(168, 180, 198))
+            yy += 34
+    note = ex.get("note")
+    if note:
+        d.text((60, STAGE_BOT - 6), ellip(str(note), font(22, False), 930),
+               font=font(22, False), fill=(140, 152, 170))
+
+
+def _table_chips(frame, b, lt, ex):
+    """分类表：左边是“死法”，右边是公司名药丸。适合“四种死法 × 公司”速查。
+
+    extras = {"style":"chips","title","split_after":4,"rows":[
+        {"label":"功能被模型原生吸收",
+         "items":["OpenAI Atlas","Notion Mail","Relay"],"tone":"main"}]}
+    """
+    ac = accent(b)
+    d = ImageDraw.Draw(frame)
+    rows = ex.get("rows") or []
+    top = _table_title(d, ex, ac)
+    n = max(1, len(rows))
+    rh = min(90, max(44, int((STAGE_BOT - top - 6) / n)))
+    split = ex.get("split_after")
+    for i, r in enumerate(rows):
+        a = clamp01((lt - i * 0.06) / 0.25)
+        if a <= 0:
+            continue
+        y = top + i * rh
+        off = int(8 * (1 - a))
+        if split is not None and i == int(split):
+            d.line([(60, y), (1020, y)], fill=(72, 84, 102), width=2)
+        d.line([(60, y + rh - 2), (1020, y + rh - 2)], fill=(38, 46, 60), width=1)
+        tone = ac if str(r.get("tone") or "main") != "side" else (150, 162, 180)
+        lf = font(23, False)
+        lines = fit_lines(str(r.get("label", "")), lf, 270, 2)
+        ty = y + max(0, (rh - len(lines) * 30) // 2) + off
+        for ln in lines:
+            d.text((60, ty), ln, font=lf, fill=tone)
+            ty += 30
+        items = r.get("items") or []
+        csize = 20
+        cf = font(csize, False)
+        while items and csize > 15 and (
+                sum(cf.getlength(str(it)) + 26 for it in items)
+                + 10 * (len(items) - 1) > 650):
+            csize -= 1
+            cf = font(csize, False)
+        x = 370
+        cy = y + max(8, (rh - 34) // 2) + off
+        for it in items:
+            tw = cf.getlength(str(it)) + 26
+            d.rounded_rectangle([x, cy, x + tw, cy + 34], radius=17,
+                                fill=(int(tone[0] * 0.12) + 10, int(tone[1] * 0.12) + 10,
+                                      int(tone[2] * 0.12) + 14),
+                                outline=tone, width=1)
+            d.text((x + 13, cy + 17), str(it), font=cf, fill=(232, 239, 248),
+                   anchor="lm")
+            x += tw + 10
+    note = ex.get("note")
+    if note:
+        d.text((60, STAGE_BOT - 6), ellip(str(note), font(22, False), 930),
+               font=font(22, False), fill=(140, 152, 170))
+
+
+def draw_table(frame, b, lt):
+    """表格版式（v45）：roster / ledger / cards / chips 四种模板。
+
+    extras 的公共字段：style / title / note / rows。
+      · roster：行多（8–12 行），表头 + 序号 + 3 列，适合“名单/对照表”；
+      · ledger：第 2 列放大成主数字，适合“规模 vs 结局”；
+      · cards ：每行一张卡，适合 2–3 家公司的同类死法；
+      · chips ：左分类 + 右公司药丸，适合“死法 × 公司”分类速查。
+    表格都自带按行入场；stage 仍走整帧轻推近 + 光扫，不会在编码时冻结。
+    """
+    ex = b.get("extras") or {}
+    style = str(ex.get("style") or "roster")
+    if style == "cards":
+        _table_cards(frame, b, lt, ex)
+    elif style == "chips":
+        _table_chips(frame, b, lt, ex)
+    else:
+        _table_grid(frame, b, lt, ex)
+
+
 def draw_terminal(frame, b, lt):
     """终端 / PR 卡：窗口标题 + diff 行 + 状态徽章。
 
@@ -1010,6 +1243,7 @@ STAGE_DRAW = {
     "list": draw_list,
     "terminal": draw_terminal,
     "quote": draw_quote,
+    "table": draw_table,
 }
 
 

@@ -518,7 +518,7 @@
     字符串：`flatten()` 把第 9 位当 clip、第 10 位当 extras，结果 `extras=False`。
     症状是 KPI 只有大字和空舞台、compare/flow 面板空白、quote 把同一个大字画两遍；
     文案和音频都对，所以文字门禁全 PASS，只有看画面才发现。`check_flow.py` 现在对
-    `kpi/flow/compare/bars/chat/layers/list/terminal` 的 `extras` 为空直接 FAIL。
+    `kpi/flow/compare/bars/chat/layers/list/terminal/table` 的 `extras` 为空直接 FAIL。
 119. **默认全片统一语速；没有重配需求，不为“修读数”去改单段 atempo（v43）。**
     一条片子的音色三关（f0 / 接缝 / 漂移）全 PASS，观众仍说“最后 10 秒突然加快”——根因是
     chunk_4 用了 atempo=1.0（其余段 0.92），结尾 7.0 字/秒，而 `check_sync` 只拦单拍 >7.2。
@@ -538,5 +538,13 @@
     戏里的王子）。`check_plain.py` v44 新增典故检查：按 `ALLUSION` 词表命中后，同一章命中拍
     ±1 拍内找不到解释字（如「一磅肉」→ 威尼斯商人 / 借债 / 还不上 / 割肉）判 FAIL。
     回归：本片改前 1 处 FAIL、改后 PASS。
+
+121. **名单/分类要给“能暂停截图的表”，表格模板与图片配比一起管（v45）。** 用户说「十家公司说不全，
+    给个表格方便截图，尽量靠前」「后面每一方面涉及哪些公司也列个表」——观众要的不是再听一遍，
+    是一张能暂停的画面。落地：`render.py` 新增 `layout="table"`，四种模板 `roster / ledger / cards / chips`
+    （见 visual.md「表格版式」）；完整名单放在开场前 20 秒内、给 5–7 秒旁白（「名单在这，截图收好」），
+    后面每章收尾用 `chips` 标“这一方面涉及哪些公司”。表格算面板、不算清晰图：加表后
+    `check_visual_mix` 仍要清晰图 ≥60%，替换卡片时同步把另一张面板换回 `card`；`check_flow`
+    的 `REQUIRED_EXTRAS` 已含 `table`，extras 为空直接 FAIL。
 
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

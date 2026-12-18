@@ -369,7 +369,7 @@ project/
 | 图片 | `card` / `full` / `poster` / `cover` | 有对得上的素材；竖幅实拍用 `cover`，竖构图插画用 `poster` |
 | **视频** | `card`（16:9 片段）/ **`phone`**（竖屏整帧）/ **`diptych`**（前后对照） | 参考视频剪出来的 B-roll：横素材进 `card`，手机录屏/竖构图进 `phone`，换装/配色这类“前后”用 `diptych` |
 | 文字 | `hook` / `text` / `quote` / `data` | 钩子、观点、官方原话、单个数字 |
-| 结构 | `chat` / `layers` / `flow` / `compare` / `bars` / `kpi` / `list` / `terminal` | 讲“谁跟谁说话 / 分成几层 / 分几步 / 两边差别 / 谁快谁慢 / 几个数 / 几条特征 / 一次提交” |
+| 结构 | `chat` / `layers` / `flow` / `compare` / `bars` / `kpi` / `list` / `terminal` / `table` | 讲“谁跟谁说话 / 分成几层 / 分几步 / 两边差别 / 谁快谁慢 / 几个数 / 几条特征 / 一次提交 / 名单或分类速查” |
 
 `phone` 和 `diptych` 是 v4 专为**视频素材**加的两个版式：
 
@@ -423,6 +423,7 @@ project/
 | `kpi` | `{"items":[{"v":"300","u":"条消息","l":"模拟环境"}],"note"}`（2–3 个） |
 | `list` | `{"items":[{"k":"连续","d":"跨群聊和 PR 保持上下文"}],"note"}`（2–5 条） |
 | `terminal` | `{"title","lines":[{"k":"add\|del\|ctx\|meta","t"}],"status","note"}`（≤9 行） |
+| `table` | `{"style":"roster\|ledger\|cards\|chips","title","note","index","columns":["赛道","公司","结局"],"widths":[0.26,0.34,0.40],"rows":[{"cells":[...],"tone":"dead\|pivot\|exit"}],"split_after":4}`：roster 多行名册 / ledger 第 2 列放大 / cards 每行一卡 / chips 左分类+右公司药丸；表格会占满舞台，一条片 2–4 张，别挤掉清晰图 60% |
 | `quote` | `{"text","by"}`（`big` 留空，整块引语占满大字区） |
 | `diptych` | `{"left":{"img","label"},"right":{"img","label"},"note"}`（两张图按同高并排） |
 

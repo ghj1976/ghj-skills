@@ -32,7 +32,7 @@ sys.path.insert(0, str(BASE))
 IMAGE_LAYOUTS = ("card", "full", "hook", "poster", "cover", "phone", "diptych",
                   "listen")   # listen = 原片整幅 + 示波器，是"清晰画面"
 PANEL_LAYOUTS = ("text", "quote", "data", "flow", "kpi", "compare", "bars",
-                 "list", "layers", "chat", "terminal")
+                 "list", "layers", "chat", "terminal", "table")
 # 这两种是纯文字面板里最"像 PPT"的：v12 之后默认不用（text 由占比管，留 1–2 个换节奏）
 HEAVY_TEXT = ("list", "layers")
 

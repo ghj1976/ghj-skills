@@ -76,7 +76,7 @@ REL_NEAR = re.compile(r"(几天后|几天以后|没几天|当晚|当天夜里|�
 NUM_ORD = re.compile(r"第\s*([一二三四五六七八九十两\d]+)\s*(件|个|条|步|种|笔|层|部分)")
 
 # 这些版式的信息全在 extras 里；extras 丢了，render.py 只会画一个大字+空舞台。
-REQUIRED_EXTRAS = {"chat", "layers", "flow", "compare", "bars", "kpi", "list", "terminal"}
+REQUIRED_EXTRAS = {"chat", "layers", "flow", "compare", "bars", "kpi", "list", "terminal", "table"}
 
 
 def year_of(text):
