@@ -369,7 +369,7 @@ project/
 | 图片 | `card` / `full` / `poster` / `cover` | 有对得上的素材；竖幅实拍用 `cover`，竖构图插画用 `poster` |
 | **视频** | `card`（16:9 片段）/ **`phone`**（竖屏整帧）/ **`diptych`**（前后对照） | 参考视频剪出来的 B-roll：横素材进 `card`，手机录屏/竖构图进 `phone`，换装/配色这类“前后”用 `diptych` |
 | 文字 | `hook` / `text` / `quote` / `data` | 钩子、观点、官方原话、单个数字 |
-| 结构 | `chat` / `layers` / `flow` / `compare` / `bars` / `kpi` / `list` / `terminal` / `table` | 讲“谁跟谁说话 / 分成几层 / 分几步 / 两边差别 / 谁快谁慢 / 几个数 / 几条特征 / 一次提交 / 名单或分类速查” |
+| 结构 | `chat` / `layers` / `flow` / `compare` / `bars` / `kpi` / `list` / `terminal` / `table` | 讲“谁跟谁说话 / 分成几层 / 分几步 / 两边差别 / 谁快谁慢 / 几个数 / 几条特征 / 一次提交 / **信息多、只讲一部分（全量给表）**” |
 
 `phone` 和 `diptych` 是 v4 专为**视频素材**加的两个版式：
 
