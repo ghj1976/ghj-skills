@@ -22,6 +22,11 @@ python check_all.py --all            # 交付前全跑（含 qa_video）
 v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份音频变成 −15.0Hz FAIL，
 白渲了一遍；`pre_render` 就是治这个的。渲染后剩下的只该是 `qa_video`。
 
+**v48：音色 phase 的 drift 自适配。** 还没有 `out/narration.wav` 时，`check_all --phase tts`
+自动把 `check_voice_drift.py` 切到 `--chunks`，这样配音/清理后就能独立跑音色三关，不会卡在
+“先 build_audio_cont 或加 --chunks”；一旦 narration 生成，`pre_render` 与交付仍按时间轴章边界量。
+另外 v48 的 `align_asr2.py` 按 chunk 缓存，改 atempo 只重转变化段（全量 156.8s→全命中 4.1s）。
+
 输出是一张表：`<阶段> <脚本> PASS/FAIL/SKIP`，FAIL 时把它自己的 `[FAIL]` 行带出来；
 有 FAIL 退出码 1。`--json out/gates.json` 给脚本或人二次消费。老项目少了某个新脚本会显示 SKIP，不算失败。
 

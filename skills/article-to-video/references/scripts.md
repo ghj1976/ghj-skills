@@ -17,6 +17,8 @@
   打一张 `<阶段> <脚本> PASS/FAIL/SKIP` 表，FAIL 时带出它自己的 `[FAIL]` 行；`--json out/gates.json` 可二次消费；
   `--verbose` 打全量输出。缺脚本记 SKIP、超时记 FAIL，有 FAIL 退出码 1。判断以子进程输出里的 `RESULT:` 为准
   （`check_sync` / `check_title` 不打 RESULT，只看退出码）。用法见 [gates.md](gates.md)。
+  **v48**：`--phase tts` 在还没有 `out/narration.wav` 时自动把 `check_voice_drift` 切到 `--chunks`，
+  配音后可以独立跑三关；narration 生成后仍按章边界。
 - `skill_common.py` — **共享库，不是命令行工具**：`load_script` / `load_timeline` / `num_cn` / `speak_units` /
   `f0_*` / `mfcc_*` / `db_track` / `silence_*` / `report`。v38 把 14 个门禁里抄了 2–9 份的口径收在这里：
   **改一次口径，全部门禁同步**（v34 的教训就是改了三个、漏了一个，靠观众听出来）。
@@ -60,6 +62,8 @@
   「接缝余弦 <0.965 重罚」。**这是唯一推荐的重挑方式**，不要再"试两个种子→看结果→再试两个"。
   v39：接缝打分改用门禁同口径（2.5s 低但 6s≥0.975 不重罚）；候选写 manifest 文本 sha1；
   每个候选打 `rtf`，超过 `--max-rtf 10` 就选完当前候选后停下。
+  **v48**：`--stop-on-ok`（默认关）+ `--ok-tol 6`——候选 f0 进入目标窗口、漂移 ≤`--max-drift`、
+  接缝通过就立即停，不再烧后面的 seed；候选网格第一列先出 seed20，漂移 40–50 先 `tempo_sweep`。
 - `scripts/regen_chunk.py` — 老版单段重生成（保留兼容，参数写死目标 243Hz）。
 - `scripts/make_voice_ref.py` — 从视频/音频抽音色：词级时间戳 → 切片 → 去伴奏 → `voices/<name>/`。
 - `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；门禁参考音 ±8%、段间 ≤18Hz；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。
@@ -178,6 +182,8 @@
   并把项目里写死的绝对路径同步到新位置。同时兼容「项目在根目录」与「项目在 `work/` 下」两种历史布局。
   **放在 `scripts/workspace/` 是故意的**：它不是项目脚本，不要跟着 `cp scripts/*.py` 拷进项目。
 - `scripts/align_asr2.py` — 拼音词级对齐（同音字不再带偏切点），新项目首选，输出同 `asr_times.json`。
+  **v48**：按 chunk 缓存 `audio/asr_cache.json`（音频 SHA1 + 模型 + 词级单元）；全量 156.8s →
+  全命中 4.1s，只改一段 34.7s。`--refresh` 强制全量，`--no-cache` 不读写；换 atempo 只重转变化段。
 - `scripts/make_clips.py` — 参考视频 → `clips/<beat_id>/` 帧序列（按 beat 时长映射）；`CLIP_FILE` / `CLIP_CROP` / `CLIP_SIZE` 支持两条源片混用、裁竖构图、竖尺寸卡片。
 - `scripts/make_scope.py` — **原声示波器（v25）**：从真实 wav 画 1080×300 的波形带
   （峰值包络 + RMS + 秒标尺 + 脉冲刻度），另存 42% 亮度的暗版给"还没听到"的那一半；

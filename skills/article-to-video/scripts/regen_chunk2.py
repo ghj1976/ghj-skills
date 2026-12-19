@@ -23,6 +23,9 @@ v39：候选落盘同时在 audio/cand/manifest.json 记录文本 sha1；voice_p
 与当前 chunk 文本一致的候选，避免文案改过以后把旧 take 当成新候选。
 接缝打分与 check_voice_joint 对齐：2.5s 低但 6s 上下文 ≥0.975 不按换人重罚。
 每个候选打印 rtf；超过 --max-rtf（默认 10，0=关）就选完当前候选后停下，别烧完整张种子表。
+
+v48：--stop-on-ok（默认关）+ --ok-tol 6。候选一进目标窗口 6Hz、漂移/接缝合格就停，
+不必把 20/24/26 整张种子表跑完；漂移 40–50 的候选先 tempo_sweep 再决定补不补。
 """
 import argparse
 import hashlib
@@ -89,6 +92,13 @@ def post_process(y, sr, gi):
     return work
 
 
+def candidate_ok(f, tgt, drift, seam, seam6, ok_tol, max_drift):
+    """--stop-on-ok 的唯一判据：目标窗口内、漂移合格、接缝也合格。"""
+    seam_ok = (seam is None or seam >= 0.95
+               or (seam6 is not None and seam6 >= 0.975))
+    return abs(f - tgt) <= ok_tol and drift <= max_drift and seam_ok
+
+
 def seam_cos(a, sa, b, sb, sec=2.5):
     """上一段尾 sec 秒 vs 这一段头 sec 秒的 MFCC 余弦（和 check_voice_joint 同一套）。"""
     from skill_common import cos as jcos, mfcc_emb_audio as jemb
@@ -135,6 +145,10 @@ def main():
     ap.add_argument("--max-drift", type=float, default=30.0,
                     help="候选段内 10s 窗极差超过它就重罚（默认 30Hz）")
     ap.add_argument("--no-save", action="store_true", help="不把候选落盘到 audio/cand/")
+    ap.add_argument("--stop-on-ok", action="store_true",
+                    help="一出现目标窗口内且漂移/接缝合格的候选就停（省后续 seed 的生成时间；默认关）")
+    ap.add_argument("--ok-tol", type=float, default=6.0,
+                    help="--stop-on-ok 的 f0 目标窗口（默认 ±6Hz；别设成 1–2Hz，否则又变成追单点）")
     ap.add_argument("--max-rtf", type=float,
                     default=float(os.environ.get("VOX_MAX_RTF", "10")),
                     help="单个候选 生成耗时/音频时长 的上限倍率（默认 10；0=不限制）")
@@ -224,6 +238,12 @@ def main():
                 sf.write(str(cand_dir / f"chunk_{gi}_seed{seed}.wav"), y, 48000, subtype="PCM_16")
                 record_candidate(cand_dir, gi, seed)
             cands.append((score, seed, y, f, c, lc))
+            if a.stop_on_ok:
+                if candidate_ok(f, tgt, drift, seam, seam6, a.ok_tol, a.max_drift):
+                    print(f"  << STOP-OK：seed={seed} 已在目标 {tgt:.1f}±{a.ok_tol:.1f}Hz 窗口内，"
+                          f"漂移={drift:.1f}、接缝通过；不再烧后续 seed。"
+                          f"若全局极差还差一点，再对这段跑 tempo_sweep.py。", flush=True)
+                    break
             if a.max_rtf and rtf > a.max_rtf:
                 slow = True
                 print(f"  << STOP：候选 RTF {rtf:.1f}x > {a.max_rtf:.1f}x（生成速度异常）。"

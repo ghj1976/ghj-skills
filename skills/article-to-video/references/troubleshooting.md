@@ -175,5 +175,7 @@
 | **`check_voice_drift` 说开场段内漂移 133Hz，10s 曲线最后一项是 360** | 章尾残窗只有 0.77s（句尾升调 + 空拍），pyin 的 360Hz 是伪值 | v39：`check_voice_drift --min-tail 2.0`（默认）；`--min-tail 0.5` 可回旧口径。**先看曲线长度，再决定换种子** |
 | **TTS 首轮 45s/段，后面一个候选 6 分钟还越来越慢** | 生成速度退化（GPU 利用率低 / 进程或 WSL 状态），又在继续铺种子 | `tts_chunks.py --probe` 先测 RTF；默认 `--max-rtf 10` 超限退出 2（`0` 关）；正式段与 regen 候选都打 rtf，慢就停。先重启干净进程/查卡，不要合并成 60 秒段 |
 | **候选很多，人工对矩阵选不出一致的一组；或改过文案后候选混着旧 take** | 逐段选漏了相邻差/全片极差；候选没有文案指纹 | v39：`regen_chunk2` 写 `audio/cand/manifest.json`（文本 sha1）；`voice_plan.py` 按全片硬约束一次选，`--apply` 写回 raw；旧文案候选默认忽略 |
+| **2:43 的片子跑了 1h50，候选生成 28–32 分钟** | 追单点 f0 铺满 20/24/26 三列；漂移 40–50 不先扫 atempo；TTS 中改文案让候选作废 | v48：候选第一列先 seed20；`regen_chunk2 --stop-on-ok --ok-tol 6`；`tempo_sweep` 一分钟能修的不要补 seed；TTS 前冻结文本（规则 125–126） |
+| **只改一段 atempo，ASR 又把五段全转一遍（每轮 2.6 分钟）** | `align_asr2` 没有缓存；每次全量 Whisper | v48：按 chunk 缓存 `audio/asr_cache.json`，全量 156.8s→4.1s，单段变化 34.7s；改 atempo 只重转变化段。ASR 前先 `check_voice_drift --chunks --max-drift 35 --max-chapter 15` 看风险，别等对齐后才发现章窗口越线（规则 124/126） |
 | 一个 chunk 50 秒以上，段内自己就漂 | 50 秒 ≈ 两章，VoxCPM2 段内会缓慢漂 | 把 `GROUPS` 拆成"一场景一段"（本片可拆成 5 段），再用 `--post --target auto` 逐段贴近 |
 | 白渲一整片（3.4 分钟） | 音频还改着就开渲 | **`check_voice` + `check_voice_joint` + `check_voice_drift` 三个都 PASS 才渲** |

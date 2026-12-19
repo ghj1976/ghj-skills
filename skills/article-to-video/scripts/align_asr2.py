@@ -10,10 +10,16 @@
 边界就落在真正的开口上。数字先转成中文读法（“0.3”→ “零点三”）。
 
 输出 audio/asr_times.json，格式与 align_asr.py 相同，build_audio_cont.py 直接吃。
+
+v48：按 chunk 缓存 audio/asr_cache.json（音频 SHA1 + 模型 + 词级单元）。只改一个 chunk 的
+atempo 时只重转这一段；别的段直接复用。--refresh 强制全量，--no-cache 不读不写。
 """
+import argparse
+import hashlib
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import librosa
@@ -29,7 +35,8 @@ from skill_common import num_cn, project_exclude  # noqa: E402
 import script_data  # noqa: E402
 
 AUD = BASE / "audio"
-MODEL_SIZE = sys.argv[1] if len(sys.argv) > 1 else "small"
+MODEL_SIZE = "small"
+CACHE_NAME = "asr_cache.json"
 try:                       # 项目可在 project_config.GROUPS 里自定义分段（本片 4 段）
     from project_config import GROUPS as _GROUPS
 except ImportError:
@@ -75,6 +82,32 @@ def transcribe(y16):
     return words
 
 
+def audio_sha1(y, sr):
+    """同一段音频 → 同一个 key；atempo / 重配 / 换文件都会变。"""
+    h = hashlib.sha1()
+    h.update(MODEL_SIZE.encode("utf-8"))
+    h.update(str(sr).encode("ascii"))
+    h.update(np.ascontiguousarray(y, dtype=np.float32).tobytes())
+    return h.hexdigest()
+
+
+def load_cache():
+    p = AUD / CACHE_NAME
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data.get("chunks", {}) if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_cache(chunks):
+    p = AUD / CACHE_NAME
+    p.write_text(json.dumps({"version": 1, "model": MODEL_SIZE, "chunks": chunks},
+                            ensure_ascii=False), encoding="utf-8")
+
+
 def trim(y, sr):
     win = int(sr * 0.02)
     n = len(y) // win
@@ -86,8 +119,20 @@ def trim(y, sr):
 
 
 def main():
+    global MODEL_SIZE
+    ap = argparse.ArgumentParser(description="faster-whisper 拼音对齐；按 chunk 缓存，只重转变化片段")
+    ap.add_argument("model", nargs="?", default="small", help="Whisper 模型尺寸，默认 small")
+    ap.add_argument("--no-cache", action="store_true", help="不读不写缓存（每次全量转写）")
+    ap.add_argument("--refresh", action="store_true", help="忽略旧缓存，全量转写并重写缓存")
+    a = ap.parse_args()
+    MODEL_SIZE = a.model
+
     import difflib
     out = {}
+    cache = {} if (a.no_cache or a.refresh) else load_cache()
+    new_cache = {} if (a.no_cache or a.refresh) else dict(cache)
+    hits = 0
+    t_all = time.time()
     for gi in range(len(GROUPS)):
         p = AUD / f"chunk_{gi}.wav"
         y, sr = sf.read(str(p), dtype="float32")
@@ -101,7 +146,20 @@ def main():
                  if GROUPS[gi][0] <= b["scene"] <= GROUPS[gi][1] and b["id"] not in EXCLUDE
                  and b["text"].strip()]
 
-        units = heard_units(transcribe(y16))
+        key = audio_sha1(y, sr)
+        t0 = time.time()
+        hit = (not a.no_cache and not a.refresh
+               and cache.get(str(gi), {}).get("audio_sha1") == key
+               and cache.get(str(gi), {}).get("model") == MODEL_SIZE)
+        if hit:
+            units = [(u[0], u[1], u[2]) for u in cache[str(gi)]["units"]]
+            hits += 1
+            took = 0.0
+        else:
+            units = heard_units(transcribe(y16))
+            took = time.time() - t0
+        new_cache[str(gi)] = {"audio_sha1": key, "model": MODEL_SIZE,
+                              "units": [[u[0], round(u[1], 4), round(u[2], 4)] for u in units]}
         # 期望序列：每个字 + 它属于第几个 beat
         exp, owner = [], []
         for bi, b in enumerate(beats):
@@ -155,10 +213,17 @@ def main():
             c = len(spoken(b["text"]))
             d = starts[i + 1] - starts[i]
             rates.append(f"{c / d:.1f}" if d > 0.05 else "-")
-        print(f"chunk {gi}: {len(beats)} beats  c/s " + " ".join(rates), flush=True)
+        print(f"chunk {gi}: {len(beats)} beats  c/s " + " ".join(rates)
+              + ("  [cache hit]" if hit else f"  [ASR {took:.1f}s]"), flush=True)
+        if not a.no_cache:
+            save_cache(new_cache)
 
     (AUD / "asr_times.json").write_text(json.dumps(out, ensure_ascii=False, indent=1),
                                         encoding="utf-8")
+    if not a.no_cache:
+        save_cache(new_cache)
+    print(f"ASR cache: {hits}/{len(GROUPS)} 段命中，总耗时 {time.time() - t_all:.1f}s",
+          flush=True)
     print("->", AUD / "asr_times.json")
 
 

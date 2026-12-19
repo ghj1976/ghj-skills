@@ -77,6 +77,60 @@ python check_voice.py && python check_voice_joint.py && python check_voice_drift
   文本变了，无论音色如何都必须重配；如果一开始就冻结，能少等一轮。改文案 → 该 chunk 的候选全部
   失效（manifest 的 sha1 会拦住旧候选）。
 
+**v48 的提速账：TTS 首轮 19 分钟、候选 28–32 分钟、ASR 三轮 7.8 分钟。** 2026-12-19《女王跳伞》
+（5 段、2:43.7、16 项门禁全 PASS）实测：
+
+| 阶段 | 机器时间 | 说明 |
+|---|---|---|
+| 首轮 5 段配音 | **19.3 分钟** | seed22；RTF 7.3–8.0×，五段 190/229/206/257/273s |
+| 音色候选 | **28–32 分钟** | 2+3+3 = 8 个候选，每个约 3.5–4.5 分钟 |
+| ASR 对齐 | **7.8 分钟** | 3 轮 × 156.8s（当时无缓存） |
+| 终版渲染 | **2.0 分钟** | 6 并发；不是瓶颈 |
+| 其余 | 读文/结构/预览/切点/门禁/交付 | 真正的大头仍是 TTS 返工 |
+
+**根因与修法（都已落地）**
+
+1. **TTS 期间改文案，chunk0 整套候选作废。** 本片在首轮进行中改开场 3 次，最后多跑了 chunk0
+   候选并重配。**先定稿、后配音** 仍是第一原则；候选 manifest 的 sha1 会自动拦住旧候选。
+2. **追单点 f0，把候选网格铺成三列。** 本片 chunk0 seed20 f0 244.2、漂移 46，本来一个
+   `tempo_sweep`（0.90 → 245.6 / 漂移 38.7）就能用，却先补了 seed24；chunk1/2 的 seed20
+   也够用。**q1 候选第一列先只出 20**，用 `tempo_sweep` 判断，需要再补 24/26；一次给多个 seed
+   时加 `--stop-on-ok --ok-tol 6`。本片若按此走，3 个候选足够（约 12 分钟，省 5 个候选）。
+3. **没等 TEMPO_MAP 定稿就做 ASR。** chunk3 在 chunk 级 0.90 时漂移 35.9Hz 能过，
+   进时间轴章窗口后变成 40.1Hz FAIL；调成 0.98 后又重跑 ASR/切点。**ASR 前先跑**
+   `python check_voice_drift.py --chunks --max-drift 35 --max-chapter 15` 看风险
+   （最终门槛仍是 40/18；35/15 只是预检，不是把标准收紧）；有 35–40Hz 的段先扫 atempo。
+4. **ASR 每次全量重转。** v48 的 `align_asr2.py` 按 chunk 缓存：全量 156.8s，5/5 命中
+   **4.1s**，只改一个 chunk 时 **34.7s**。换 atempo 后只重转变化段，不再为 4 段没动的音频
+   重跑 Whisper。
+5. **音色 phase 在 ASR 前跑不动。** 没有 narration 时，`check_all --phase tts` 现在自动用
+   `check_voice_drift --chunks`；等 narration 生成后再回到章边界口径，不增加门禁数。
+
+**v48 快跑顺序（没有重配需求时）**
+
+```bash
+# 1) 文案定稿后生成；首轮保留 fail-fast
+python tts_chunks.py --stop-on-fail
+
+# 2) 两步候选：先每段只给 seed20，全局能过就停；不够的段才补 24/26
+python regen_chunk2.py --chunks 0,1,2 --seeds 20 --post --target auto
+python voice_plan.py                    # 有可行组合 → --apply
+# 候选漂移 40–50 先扫 atempo，别急着补种子
+python tempo_sweep.py --chunks 0 --tempos 0.88,0.90,0.92,0.94,0.96,0.98
+# 仍缺候选的段才补第二列；一次给多个 seed 时加 --stop-on-ok
+python regen_chunk2.py --chunks 1,2 --seeds 24,26 --post --target auto \
+  --stop-on-ok --ok-tol 6
+
+# 3) 全局选/定稿 TEMPO_MAP 后，才进入 ASR
+python voice_plan.py --apply
+python clean_audio.py
+python check_voice_drift.py --chunks --max-drift 35 --max-chapter 15
+python align_asr2.py          # 没改的段直接 cache hit
+```
+
+ASR 缓存位置：`audio/asr_cache.json`（含音频 SHA1、模型名、Whisper 词级单元）。`--refresh` 强制
+全量重写，`--no-cache` 不读不写；缓存不会跳过“文案改但音频没改”的重新匹配。
+
 ## 阶段 2 — 配音
 
 有 VoxCPM2 就用。注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：

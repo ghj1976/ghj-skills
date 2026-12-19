@@ -23,6 +23,10 @@
     的收尾文案不是 RESULT 格式）才只看退出码；
   · 有 FAIL（含 TIMEOUT）退出码 1。
 
+v48：`--phase tts` 在还没有 `out/narration.wav` 时自动把 `check_voice_drift.py` 切到 `--chunks`，
+否则它只能报“先跑 build_audio_cont.py，或加 --chunks”，音色三关没法在配音后独立跑；
+一旦 narration 生成，仍按时间轴章边界量（pre_render / 交付口径不变）。
+
 `--json` 写结构化结果：每项 phase / script / args / status / exit / duration / fail_lines，
 外加 total 汇总。qa_video 按约定读 `out/video.mp4`；老项目的成片常带片子名，
 `out/` 下只有一个 mp4 时就把那个路径传给它。
@@ -95,6 +99,12 @@ def run_one(phase, script, args):
         return row
     if script == "qa_video.py" and not args:
         args = qa_args()
+        row["args"] = list(args)
+    # v48：还没生成 narration 时，音色 phase 不可能按时间轴章边界量；漂移改用 chunk 级。
+    # 一旦 build_audio_cont 写出 narration.wav，仍回到按章边界量（pre_render/交付口径不变）。
+    if script == "check_voice_drift.py" and phase == "tts" \
+            and not (BASE / "out" / "narration.wav").exists():
+        args = ["--chunks"]
         row["args"] = list(args)
     cmd = [sys.executable, "-X", "utf8", str(path)] + list(args)
     t0 = time.time()
