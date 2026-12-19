@@ -114,6 +114,7 @@ work/<创建日>_<slug>/
 |---|---|---|
 | 开头不吸引人 / 容易划走 / 太正式不好玩 | `check_hooks.py` | structure.md 阶段 0.8（含 v41 八卦体/悬念）… visual.md 开场铁律 |
 | 开头铺了 25 秒背景还没进正题 / 前 3 秒没反差 | `check_flow.py`（开场 >20s WARN / >26s FAIL） | structure.md 0.8 的 v42 补丁 |
+| 开头只有钩子、观众不知道“它”是谁/在哪试 | `check_flow.py` 看开场时长；人工补名称/地址/能力边界 | structure.md 0.8 第七节（v47：背景和钩子一起在场） |
 | 说三件事却讲了好几个 / 就两层后面讲好多 | `check_structure.py --card` | structure.md 阶段 0.9 |
 | 中间跳跃 / 突然换话题 | `check_structure.py`（handoff） | structure.md 0.9 三点七 |
 | 每章末的问题下一章开头又念一遍 / 像复读机 | `check_structure.py`（check_question_once） | structure.md 0.9「问题只问一次」 |
