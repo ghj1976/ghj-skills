@@ -126,6 +126,7 @@ work/<创建日>_<slug>/
 | 信息多但只讲一部分 / 名单说不全 / 想让人暂停截图 | `check_flow.py`（table extras 非空）+ `check_visual_mix.py` | visual.md「表格版式：信息多、只讲一部分时用」 |
 | 文章里的 GIF 不动 / 声纳只显示首帧 | `check_visual_mix.py`（GIF 未走 clip 直接 FAIL） | visual.md「文章里的 GIF 是动画，不是图片」 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
+| 某个字听起来断了 / 尾音像被吃掉 | `check_audio_tails.py` | audio.md（v49：段尾裁切） |
 | 结尾或某一段突然变快 / 节奏和前面不一样 | `check_voice.py`（段间 cps 一致性） | audio.md、rules.md 规则 119（v43） |
 | 生成很慢 / 候选越跑越久 / RTF 7–11x | `tts_preflight.sh --strict` → `tts_chunks.py --probe` | audio.md（v41 规则 111、v39 规则 102–105） |
 | 又跑了一个多小时 / 一个种子一个种子试 | `tts_chunks.py --stop-on-fail` → `regen_chunk2.py --post` 一次跑齐 → `voice_plan.py --apply` | audio.md「v46 的种子搜索成本账」；规则 122 |

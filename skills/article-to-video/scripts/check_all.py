@@ -8,7 +8,7 @@
 
 用法：
   python check_all.py --phase pre      # 写 beat 之前：结构/钩子/白话/句读/标题
-  python check_all.py --phase tts      # 配音之后：音色三关
+  python check_all.py --phase tts      # 配音之后：音色三关 + 段尾是否完整
   python check_all.py --phase audio    # 对齐之后：切点/同步/整轨
   python check_all.py --phase visual   # 画面：配比/大字间距
   python check_all.py --phase pre_render  # 切点定稿后、渲染前：pre+tts+audio+visual
@@ -55,6 +55,7 @@ PHASES = [
         ("check_voice.py", []),
         ("check_voice_joint.py", []),
         ("check_voice_drift.py", []),
+        ("check_audio_tails.py", []),
     ]),
     ("audio", [
         ("check_audio.py", []),

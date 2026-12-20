@@ -56,6 +56,9 @@
   **v46 加 `--stop-on-fail`**：整段 f0 不合格就退出 3，不再生成后面的段；首轮多段片建议开。
   它保留当前不合格段（便于对照），只省掉后面注定要重配的生成。
 - `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。
+  **v49**：段尾不再要求“最后 200ms 连续 > -38dB”，改用 **-50dB 找最后一个有声窗 + 0.25s 余量**，
+  避免末字尾音里的短气口被误判成静音（本片「彩蛋」的「蛋」曾被整字切掉）。段首仍用 200ms
+  SUSTAIN 排除开头的咔哒；改完从 `*_raw.wav` 重清，并用 `check_audio_tails.py` 复核。
 - `scripts/regen_chunk2.py` — **音色漂移主力**：每段按 4 个种子生成，候选落 `audio/cand/`。
   v34 新增 `--post`（候选先跑 atempo+裁首尾+压停顿再量 f0——raw 与成品的前 20 秒覆盖的不是同一段文字，
   实测差 15.5Hz）与 `--target auto`（贴**上一段成品**的整段 f0）；打分里加「段内极差 >30Hz 重罚」
@@ -74,6 +77,9 @@
   atempo <0.80 直接 FAIL；>6Hz / <0.965 给 WARN。它抓的正是「每段都像参考音、拼接处却换了个人」——
   旧版那一对是 13.8Hz + 0.944。v39：2.5s 低于 0.95 但 6s 上下文 ≥0.975（`--min-cos-6s`）时
   判为句尾/句首内容边界，降为 WARN；`--min-cos-6s 1.0` 回到旧严格口径。
+- `scripts/check_audio_tails.py` — **段尾完整性门禁（v49，新增）**：清理后每个 `audio/chunk_*.wav`
+  的最后 100ms 必须 ≤ -45dBFS，否则说明文件停在语音中途、末字/尾音可能被切掉。它不进音色三关，
+  专治“音色全 PASS、成片却在某个字上断一下”；`check_all --phase tts` 已包含它。
 - `scripts/check_voice_drift.py` — **逐章漂移门禁（v34，新增）**：按成片（`out/narration.wav` +
   `out/timeline.json`）**逐章**量 f0，并给每段 10 秒窗曲线；`--chunks` 可直接量 `audio/chunk_*.wav`。
   判据：章间极差 >18Hz FAIL（>10 WARN）、某章偏离全片中位 >15Hz FAIL（>10 WARN）、

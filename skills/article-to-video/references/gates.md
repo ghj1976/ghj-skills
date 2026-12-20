@@ -43,6 +43,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985；**段间 cps 偏离全片中位 >12% WARN / >18% FAIL**（v43） | 音色漂移（v34 改整段口径）；某段整体快/慢一档（v43） |
 | tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 2.5s 余弦 ≥0.95（2.5s 低但 6s ≥0.975 只 WARN）；atempo ≥0.80 | 拼接处换人（v27）；2.5s 内容边界误报（v39） |
 | tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz；尾窗 <2s 不参与 | 收尾变尖（v34）；0.77s 残窗误报（v39） |
+| tts | `check_audio_tails.py` | 每个 chunk 最后 100ms ≤ -45dBFS | 末字/尾音被 `clean_audio` 段尾裁切（v49） |
 | 自检 | `tts_chunks.py --probe` | RTF = 生成耗时/音频时长 ≤10（默认；0 关闭）；正式段 RTF 也打印；**不在 check_all 里，开跑前手动跑** | 生成突然变慢（v39） |
 | audio | `check_audio.py` | 无瞬态/爆音；最长停顿 ≤0.65s；切点=开口 ±0.15s；−16 LUFS / 真峰 ≤−1.0dB | 开头刺啦、段落卡顿 |
 | audio | `check_pauses.py` | 带句号的一拍内部 ≥0.15s 静音 | 复读机（v20） |

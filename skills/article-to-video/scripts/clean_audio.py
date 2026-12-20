@@ -31,10 +31,11 @@ AUD = BASE / "audio"
 SR = 48000
 
 WIN = int(0.02 * SR)          # 20ms 分析窗
-VOICED_DB = -38.0             # “在说话”的阈值
+VOICED_DB = -38.0             # “在说话”的阈值（段首用：要连续 200ms 才排除段首咔哒）
 SUSTAIN = 10                  # 连续 10 窗（200ms）才算真的开口（段首咔哒只有 60–80ms）
 EDGE_PAD_HEAD = 0.05
-EDGE_PAD_TAIL = 0.12
+EDGE_PAD_TAIL = 0.25          # v49：段尾余量加长，覆盖最后一个字的鼻音/气声衰减
+TAIL_DB = -50.0               # v49：段尾用更低阈值；句尾尾音常低于 -38dB
 FADE = int(0.01 * SR)
 
 
@@ -47,17 +48,19 @@ def db_of(y):
 def speech_edges(y):
     db = db_of(y)
     voiced = db > VOICED_DB
-    start = end = None
+    start = None
     for i in range(len(voiced) - SUSTAIN):
         if voiced[i:i + SUSTAIN].all():
             start = i
             break
-    for i in range(len(voiced) - SUSTAIN, -1, -1):
-        if voiced[i:i + SUSTAIN].all():
-            end = i + SUSTAIN
-            break
-    if start is None or end is None:
+    # v49：段尾不能再要求“最后 200ms 连续高于 -38dB”。
+    # 末字「蛋」的尾音里夹一个 20ms 的气口（-40dB），整段被判成静音，末字被切掉；
+    # 实测 ASR 最后只到 cai、没有 dan，成片听起来就是“彩蛋”处断了一下。
+    # 改为：用 -50dB 找最后一个有声窗，再加 0.25s 余量；段首仍用 SUSTAIN 排除咔哒。
+    low = np.where(db > TAIL_DB)[0]
+    if start is None or len(low) == 0:
         return 0, len(y)
+    end = int(low[-1]) + 1
     return (max(0, start * WIN - int(EDGE_PAD_HEAD * SR)),
             min(len(y), end * WIN + int(EDGE_PAD_TAIL * SR)))
 
