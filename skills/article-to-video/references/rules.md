@@ -618,4 +618,32 @@
     （19s vs 35s 已是 1.84，不要贴 1.8 红线）；**短过渡拍不要用逗号**；`--max-rtf` 默认 5。
     PowerShell 读 UTF-8 日志乱码不能当渲染失败（见 environment.md）；改文案后别急着开种子。
 
+129. **多格漫画 / 九宫格 / 多图拼版不要整张进画面，先裁格（v51）。** 一张 2×3 的六格漫画
+    （864×1152）整张进 `poster` 只有 570×760，每格 285×253；进 `hook/card` 每格约 228×203。
+    手机上脸、手、拉环都看不清，观众不会放大看。做法：`python crop_panels.py assets/img01.png`
+    按内部白缝逐格裁开（默认 2× LANCZOS + 轻度 unsharp），每格约 768×694，`poster` 下可铺到
+    约 842×760；再把每格按内容映射到对应 beat（不要“六格一起讲六件事”）。近方形单格走
+    `poster`，横幅单格走 `card`；裁完先逐格看内容再映射。门禁：`check_visual_mix.py` 对
+    **多格图整张入画且每格 <300px 判 FAIL**（`--min-panel` 可调）；确实要整张时调低门槛并在
+    README 说明理由。→ visual.md「多格漫画」一节。
+
+130. **音色返工先扫 atempo、再定目标；目标用参考音/全片中位，不要手工凑相邻 f0 链（v51）。**
+    2026-12-21《退休欢送》7 段、约 2h07 出片，其中候选阶段约 57 分钟、共跑了 16 个返工候选：
+    ① `tempo_sweep` 已在 18:43 证明 chunk_4 atempo 1.02→240Hz、chunk_5 0.96→240Hz，却仍给
+    chunk_4 跑了 2 个种子（约 8 分钟白烧）；② 为迁就 chunk_2=252.4Hz，把 chunk_3 的目标设成
+    247Hz，9 个种子才落到 234.5Hz，最后仍靠 atempo 1.00 才进带；若一开始以参考音 238.6Hz
+    为目标，seed23（238.6）在前一批就会停，可省约 18 分钟。顺序固定为：
+    **首轮 fail-fast → 每个失败段先 `tempo_sweep.py` 并冻结 TEMPO_MAP → 剩下的段以参考音或
+    全片中位为目标，一批 `--post --stop-on-pass` → `voice_plan` / clean / 三关。**
+    候选脚本的 best-of-batch 不保证过参考 ±8%（本片 chunk_3 seed24=259.5Hz 仍被写成 raw），
+    每次 `regen_chunk2.py` 写完必须立刻跑 `check_voice.py`，不能只看 `-> chunk_i_raw.wav`。
+
+131. **只改图片/版式：不要重跑 `build_audio_cont.py`，否则 `check_cuts --fix` 的切点会被重置（v51）。**
+    本片返工裁图时顺手跑了 `build_audio_cont.py`，把已修好的 04_03（91.52s）/05_02（115.10s）
+    切点重置回 92.49/115.75，`check_cuts`/`check_sync` 重新 FAIL，白渲一轮（2.7 分钟）+ 重新
+    修切点 + 再渲（2.5 分钟）。音频没变 = 切点没变 = 不要重建时间轴。只改 `img`/`sub`/`big`：
+    改 `script_data.py` 后直接 `render.py parallel 6`；改 `layout`/`img` 且让 render 读到变化，
+    用 `patch_timeline.py` 同步 `out/timeline.json`（不要重新 ASR/重建）。如果确实重建了
+    timeline，渲染前**必须**重跑 `check_cuts.py --fix` 和 `check_sync.py`。
+
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

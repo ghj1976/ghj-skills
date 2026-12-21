@@ -126,6 +126,7 @@ work/<创建日>_<slug>/
 | 全是文字 / 像 PPT | `check_visual_mix.py` | visual.md 图要多、字要少 |
 | 信息多但只讲一部分 / 名单说不全 / 想让人暂停截图 | `check_flow.py`（table extras 非空）+ `check_visual_mix.py` | visual.md「表格版式：信息多、只讲一部分时用」 |
 | 文章里的 GIF 不动 / 声纳只显示首帧 | `check_visual_mix.py`（GIF 未走 clip 直接 FAIL） | visual.md「文章里的 GIF 是动画，不是图片」 |
+| 六格漫画 / 九宫格整张进画面，每格看不清（v51） | `crop_panels.py` 逐格裁开（2× 升采样）→ 单格进 poster/card；`check_visual_mix.py` 新门禁（每格 <300px FAIL） | visual.md「多格漫画」；规则 129 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
 | 某个字听起来断了 / 尾音像被吃掉 | `check_audio_tails.py` | audio.md（v49：段尾裁切） |
 | 结尾或某一段突然变快 / 节奏和前面不一样 | `check_voice.py`（段间 cps 一致性） | audio.md、rules.md 规则 119（v43） |
@@ -133,6 +134,7 @@ work/<创建日>_<slug>/
 | 又跑了一个多小时 / 一个种子一个种子试 | `tts_chunks.py --stop-on-fail` → `regen_chunk2.py --post` 一次跑齐 → `voice_plan.py --apply` | audio.md「v46 的种子搜索成本账」；规则 122 |
 | 生成总时长 >1 小时 / 8 个候选 / 改完一段又要重对齐全片（v48） | 候选先 seed20 + `--stop-on-ok --ok-tol 6` → 漂移 40–50 先 `tempo_sweep` → `check_voice_drift --chunks --max-drift 35 --max-chapter 15` → `align_asr2`（按 chunk 缓存） | audio.md「v48 的提速账」；规则 124–126 |
 | 又跑了两个多小时 / chunk0 文案改两次 / 种子分三批 / RTF 8x 没停（v50） | 冻结文案 → 首轮后先对齐验 `check_flow`/`check_sync` → 一章一批 `regen_chunk2.py --post --stop-on-pass` → `--max-rtf` 默认 5；章长预算留 15%（目标 ≤1.6） | audio.md「v50 的返工账」；规则 128 |
+| 候选跑了快一小时 / 目标设成 247 去迁就偏高段 / tempo_sweep 结论没用 / 改图后切点被重置（v51） | 先 `tempo_sweep` 定 TEMPO_MAP → 目标贴参考音/全片中位 → 一批 `--stop-on-pass` → 每批立刻 `check_voice`；只改图用 `patch_timeline.py`，别重建时间轴 | audio.md「候选目标不要凑相邻链」；规则 130–131 |
 | PowerShell 日志满屏乱码 / 以为渲染坏了 | 读日志用 `Get-Content -Encoding UTF8`；看输出文件 mtime/进程，别凭乱码杀渲染 | environment.md「PowerShell 与 UTF-8 日志」；troubleshooting.md |
 | 音色差几 Hz / 不想再跑 5 分钟种子 | `tempo_sweep.py --chunks N`（先扫 atempo） | audio.md（v40 规则 106） |
 | 渲完才发现音色漂移 / 切点修完音色变了 | `check_all.py --phase pre_render` | gates.md（v40 规则 107） |

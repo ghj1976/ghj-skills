@@ -419,3 +419,51 @@ python voice_plan.py --apply && python clean_audio.py
 按本次时间线，`--stop-on-pass` 单独可省掉 `regen0d` 尾部约 12 分钟；5x 熔断会拦住 8x 批次的
 后续种子；冻结文案能省掉 chunk_0 后两轮选种。它们把 55 分钟 TTS 里可避免的返工先砍掉，
 不是让模型本身变快。→ 规则 128；环境注意见 environment.md「PowerShell 与 UTF-8 日志」。
+
+## 候选目标不要凑相邻链，先执行 tempo_sweep（v51）
+
+**触发**：2026-12-21《退休欢送》（2:36.8、7 段、44 拍）约 2h07 出片；TTS 首轮只 23 分钟，
+候选却跑了 57 分钟（16 个返工候选）。同机 RTF 两次 probe 都是 8.2x，是环境事实；
+**能省的是候选**。
+
+**这一轮的两个反例**
+
+1. 为了保住 chunk_2=252.4Hz，把 chunk_3 的目标设成 247Hz。参考音只有 238.6Hz，
+   而 chunk_3 的 9 个候选落在 213–266Hz 的两头：247±5Hz 一个也没有。seed23=238.6Hz
+   和 seed27=234.5Hz 本来都能用，却都被“目标窗口”拒了；最后 chunk_3 靠 atempo 1.00 才进带。
+   **目标应该贴参考音或全片中位，而不是贴上一个偏高段。**
+2. 18:43 的 `tempo_sweep` 已显示 chunk_4 atempo 1.02→240.0Hz、chunk_5 0.96→240.0Hz，
+   但仍给 chunk_4 跑了 2 个种子（约 8 分钟）。**sweep 的结论要当场写进 `TEMPO_MAP` 决策表，
+   能靠 atempo 进带的段不要进候选。**
+
+**v51 流程**
+
+```bash
+# 1) 首轮 fail-fast（文案已冻结）
+python tts_chunks.py --stop-on-fail
+
+# 2) 失败段先分类：先扫 atempo，再决定重配（不是先抽种子）
+python tempo_sweep.py --chunks 1,3,4,5
+#    → 能进带（参考 ±8% / 相邻 ≤10 / 漂移 ≤40）的写进 project_config.TEMPO_MAP
+#    → 只在 atempo 确实救不了的段进候选；目标用参考音（或全片中位），不要手凑相邻链
+python clean_audio.py
+python check_voice.py && python check_voice_joint.py && python check_voice_drift.py --chunks
+
+# 3) 剩下的段一批一批跑，用成片硬门槛早停
+python regen_chunk2.py --chunks 1,3,4 --seeds 20,21,23,24 --post --target 238.6 --stop-on-pass
+python voice_plan.py --apply && python clean_audio.py
+python check_voice.py            # 必须立刻跑：best-of-batch 可能仍在参考 ±8% 外
+```
+
+**每批候选结束后一定看 `check_voice` 的整段 f0。** `regen_chunk2.py` 在没有候选进目标窗口时
+会按 score 选一个 best-of-batch 并写 raw；本片 chunk_3 seed24=259.5Hz（参考 +8.8%）就是这样
+被写进去的，直到下一轮才被 `check_voice` 拦住。脚本里的 `--stop-on-pass` 才是硬门槛口径；
+`--stop-on-ok` 的 `±ok-tol` 只是目标窗口，不等于过门禁。
+
+**别把“候选目标”当整片目标。** 7 段片里，如果某段 ±8% 内但比参考高 6–8%，最优解
+通常是**重配那段**，而不是让其余 6 段都去迁就它。先按参考音把大多数段落到 235–245Hz，
+再用 `voice_plan` 看全片极差；不要在没有全局视图时逐个相邻凑 ≤10Hz。
+
+**时间账（本片）**：首轮 23 分钟是 RTF 7.8x 下的环境成本；候选 57 分钟里约 8 分钟是
+tempo_sweep 结论没用、约 18 分钟是目标设错。按 v51 流程，候选可压到 15–20 分钟，
+总时长预计 1h30–1h35。→ 规则 130。

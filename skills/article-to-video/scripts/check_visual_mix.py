@@ -12,6 +12,10 @@
 清晰图 21/33（64%）、text 1 个、卡片内 1.22 倍底图上做推轨运动、底色抬到 alpha 80–155 之后，
 同一个文案的观感完全不同。这个脚本就是把那次返工的判据固化成门禁。
 
+v51：多格漫画 / 九宫格 / 多图拼版整张入画时，每格只剩一两百像素（六格进 poster 每格
+285×253），手机上脸和动作都看不清。检测“横竖都有内部近白格线”的图，按版式算每格实际
+显示尺寸；任一边 < `--min-panel`（默认 300px）判 FAIL。处理方式见 `crop_panels.py`。
+
 用法：
   python check_visual_mix.py                      # 读 out/timeline.json
   python check_visual_mix.py --min-image 0.60 --max-text 0.08
@@ -55,6 +59,8 @@ def main():
                     help="text 纯文字卡占比上限（默认 0.08）")
     ap.add_argument("--full-aspect", type=float, default=1.42,
                     help="full 卡要求的图片宽高比（1080×760）；差太多会上下留黑边")
+    ap.add_argument("--min-panel", type=float, default=300.0,
+                    help="多格漫画/拼图整张入画时，每格最小边长（px）；低于它判 FAIL（v51）")
     a = ap.parse_args()
 
     tl = load_timeline(a.timeline, required=False)
@@ -90,6 +96,80 @@ def main():
                                  sorted(per.items(), key=lambda x: -x[1])))
 
     fails, warns = [], []
+
+    # 0) 多格漫画 / 九宫格 / 多图拼版：整张入画时每格太小（v51，规则 129）
+    #    一张 2×3 的六格漫画进 poster 后只有 570×760，每格 285×253；手机上脸和动作都糊。
+    #    默认做法是 crop_panels.py 逐格裁开、单格进 poster/card；这里拦“整张入画”。
+    def _runs(mask):
+        out, st = [], None
+        for i, v in enumerate(mask):
+            if v and st is None:
+                st = i
+            if not v and st is not None:
+                out.append((st, i - 1))
+                st = None
+        if st is not None:
+            out.append((st, len(mask) - 1))
+        return out
+
+    def _grid(path):
+        """横竖都有内部近白格线 → 返回 (rows, cols, img_w, img_h)，否则 None。"""
+        try:
+            import numpy as np
+            from PIL import Image
+            with Image.open(path) as im:
+                iw, ih = im.size
+                g = np.asarray(im.convert("L"), dtype=np.float32)
+        except Exception:
+            return None
+        rg = [(x, y) for x, y in _runs((g > 248).mean(axis=1) > 0.85)
+              if x > 0 and y < ih - 1 and y - x + 1 >= 3]
+        cg = [(x, y) for x, y in _runs((g > 248).mean(axis=0) > 0.85)
+              if x > 0 and y < iw - 1 and y - x + 1 >= 3]
+        if not rg or not cg:
+            return None
+        return len(rg) + 1, len(cg) + 1, iw, ih
+
+    grid_cache = {}
+    panel_fails = []
+    for b in beats:
+        if b["layout"] not in ("card", "hook", "full", "poster"):
+            continue
+        img = b.get("img")
+        if not img:
+            continue
+        try:
+            path = render.asset_path(img)
+            if not path.exists():
+                continue
+            key = str(path)
+            if key not in grid_cache:
+                grid_cache[key] = _grid(path)
+            grid = grid_cache[key]
+        except Exception:
+            continue
+        if not grid:
+            continue
+        rows, cols, iw, ih = grid
+        if b["layout"] == "poster":
+            dh = 760.0
+            dw = dh * iw / ih
+        else:
+            dh = 760.0 if b["layout"] == "full" else 608.0
+            sc = min(1080.0 / iw, dh / ih)
+            dw, dh = iw * sc, ih * sc
+        pw, ph = dw / cols, dh / rows
+        if min(pw, ph) < a.min_panel:
+            panel_fails.append(
+                f"{b['id']}({b['layout']}) {img}：{rows}×{cols} 格，"
+                f"整张铺到 {dw:.0f}×{dh:.0f} 后每格仅 {pw:.0f}×{ph:.0f}px")
+    if panel_fails:
+        print("  多格图整张入画（每格 < %.0fpx）：%d 个镜头" % (a.min_panel, len(panel_fails)))
+        fails.append(
+            "多格漫画/拼图整张入画，每格太小会看不清（v51，规则 129）："
+            + "；".join(panel_fails[:6])
+            + "。用 scripts/crop_panels.py 逐格裁开，单格进 poster/card（或只裁用其中的一部分）；"
+              "确实要整张时调低 --min-panel 并在 README 说明理由")
 
     # 1) 图够不够
     if len(img_beats) / n < a.min_image:

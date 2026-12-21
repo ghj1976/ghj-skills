@@ -181,7 +181,11 @@
   （平移单边最多切 9.5% 宽、`pan_up` 最多切 12.1% 高，默认留 11%/6%），并打印最长一行是否越界。
 - `scripts/check_visual_mix.py` — **画面配比门禁（v12）**：清晰图镜头占比（≥60%）、`text` 占比（≤8%）、
   `list`/`layers` 是否清零、同版式是否连续、`full` 卡的图宽高比是不是 1.42；**v42 起对“用了 `.gif`
-  却没有 `clip`”直接 FAIL**（PIL 只会取首帧）；回答"这一版到底有多少画面、动没动"。
+  却没有 `clip`”直接 FAIL**（PIL 只会取首帧）；**v51 起对“多格漫画/拼图整张入画、每格任一边
+  <300px”直接 FAIL**（按版式算每格实际显示尺寸，`--min-panel` 可调）；回答"这一版到底有多少画面、动没动"。
+- `scripts/crop_panels.py` — **多格漫画裁格（v51）**：检出横竖内部白缝（2×3 / 3×3 等），按格裁切、
+  默认 2× LANCZOS + unsharp，输出 `assets/imgXX_p1..pN`；解决“六格整张进 poster 每格只剩
+  285×253、手机上脸和动作看不清”。只裁图，不改 `script_data.py`；配 `check_visual_mix.py` 新门禁。
 - `scripts/article_prep.py` — **文章地址 → 项目**：路径归一（`E:\` ↔ `/mnt/e/`、`%20`、全角引号、UNC）、
   图片解析并复制成 `assets/img01.png`、每张图的内容占比与 `card/poster/裁切` 建议、字数与时长预估、
   按章节的段落/图片/链接/数字摘要 → `out/article_digest.md`。

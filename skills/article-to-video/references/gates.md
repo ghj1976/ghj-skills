@@ -49,7 +49,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | audio | `check_pauses.py` | 带句号的一拍内部 ≥0.15s 静音 | 复读机（v20） |
 | audio | `check_cuts.py` | 切点前 80ms ≤ −34dB；无「晚半句」 | 图比声早/晚（v15/v28） |
 | audio | `check_sync.py` | 每拍 3.4–7.2 字/秒；切点前是静音 | 切点被抢 / 图赖着（v28/v31） |
-| visual | `check_visual_mix.py` | 清晰图 ≥60%；`text` ≤8%；`list`/`layers` 0；GIF 必须走 clip（v42） | 全是文字（v12）；GIF 只动首帧（v42） |
+| visual | `check_visual_mix.py` | 清晰图 ≥60%；`text` ≤8%；`list`/`layers` 0；GIF 必须走 clip（v42）；多格图整张入画每格 <300px FAIL（v51） | 全是文字（v12）；GIF 只动首帧（v42）；六格漫画每格看不清（v51） |
 | visual | `check_text_gap.py` | 大字下划线到卡片顶 ≥12px | 压字（v26） |
 | final | `qa_video.py` | CFR 30fps；解码干净；无冻结；响度 | 编码层问题 |
 | 交付 | `check_title.py --file out/发布文案.md` | ≤16 字；只用平台白名单符号 | 标题发不出去 |
@@ -228,6 +228,8 @@ python check_title.py --file out/发布文案.md     # 不过就改到过，退�
 - [ ] **版式轮换达标**：≥8 种版式（有视频素材时至少用上 `card` + `phone`，有前后对比再加 `diptych`）、同版式不连续、`text` ≤20%、每 15–20 秒换一次类型；结构版式的字没有顶出安全区、没有被截成半句。
 - [ ] **`check_visual_mix.py` PASS**：有清晰图片的镜头 **≥60%**、`text` ≤8%、`list`/`layers` 为 0；
       `full` 卡的图宽高比 ≈1.42（16:9 直接进 `full` 等于没变大）。不达标时**只改画面**（`OVERRIDE`），不重配。
+- [ ] **多格漫画 / 九宫格没有整张入画**：`check_visual_mix.py` 对多格图（横竖都有内部白缝）整张铺开时
+      每格任一边 <300px 判 FAIL；已用 `crop_panels.py` 逐格裁开、每格映射到对应 beat（v51，规则 129）。
 - [ ] **卡片里的图在动**：同一 beat 内相隔 4 秒抽两帧，卡片区平均绝对差 **≥6**（实测 9.71；<6 说明还是"截图"）。
 - [ ] **底图不发黑**：卡片版式四周仍是这张照片（`bg_for_card()`，alpha 80–155 + 上下 scrim），
       不是"黑纸上一小块图"；`data` 卡的模糊底 blend ≤0.30。

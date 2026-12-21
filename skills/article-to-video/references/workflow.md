@@ -154,6 +154,9 @@ VoxCPM2 单段 `max_len=2000`，两场合并常到 300+ 字，长上下文会变
 
    裁出来的图放项目 `assets/`，`script_data.py` 里直接写文件名：`render.py` 先找 `--assets`
    目录，找不到再回落到项目 `assets/`，所以**不用覆盖用户素材，也不用把整份素材复制一遍**。
+   **多格漫画 / 九宫格 / 多图拼版**：整张入画时每格只剩一两百像素（六格进 `poster` 每格
+   285×253），先 `python crop_panels.py assets/img01.png` 逐格裁开、2× 升采样，再把每格按内容
+   映射到 beat；`check_visual_mix.py` 会对“整张多格图且每格 <300px”判 FAIL（v51，规则 129）。
 4. 检查尺寸/比例，排除重复图、无关截图。
 5. 选画幅：
    - **9:16，1080×1920**：手机优先、视频号、抖音。用户说“普通手机用户”“划走”时默认竖屏。
@@ -634,8 +637,12 @@ project/
 2. **等配音的时间拿来做版式验证。** 用 `script_data.flatten()` 造一份假 `out/timeline.json`
    （均分时长），跑 `render.py preview <秒>` 把所有版式、字号、图文重复先看掉——配音还没回来，
    画面问题已经改完。
-3. **改完 `big`/`eyebrow` 必须重跑 `build_audio_cont.py`。** `render.py` 读的是 `out/timeline.json`
-   里烘焙好的 beat，不会重新 import `script_data`。
+3. **改完 `big`/`eyebrow`/`img`/`layout` 用 `python patch_timeline.py`，不要重跑
+   `build_audio_cont.py`。** `render.py` 读的是 `out/timeline.json` 里烘焙好的 beat，不会重新
+   import `script_data`；`patch_timeline.py` 同步画面字段、时间轴一个不动，还会重写
+   SRT/解说稿。`build_audio_cont.py` 会重算切点，把 `check_cuts --fix` / `fix_cps` 修好的结果
+   冲回去（v51 实测 04_03/05_02 被重置，白渲一轮 2.7 分钟）。如果确实重建了 timeline，
+   渲染前**必须**重跑 `check_cuts.py --fix` 和 `check_sync.py`（规则 131）。
 4. QA 三件套（`check_text_gap` / `check_audio` / `qa_video`）约 2 分钟，别省。
 5. **先只跑第 0 段试种子**：`python tts_chunks.py --part 0 --of 99` 只会跑第 0 段
    （干净环境约 30–60 秒，慢环境 3–5 分钟），段末那行 `f0=… ok/FAIL` 就能判断种子对不对。种子不对就 `VOX_SEED=…` 重来，
