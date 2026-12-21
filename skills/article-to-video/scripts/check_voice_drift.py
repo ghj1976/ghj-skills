@@ -46,6 +46,28 @@ AUD = BASE / "audio"
 OUT = BASE / "out"
 
 
+def trim_speech_edges(y, sr):
+    """裁掉章段首尾的静音，再量基频（v52）。
+
+    时间轴的章边界天然比“真正开口”早 0.25s、比“最后一句结束”晚 0.25s；最后一个
+    章节还会把结尾卡前的空白一起圈进去。f0_windows 是按 10s 固定窗切的，开头多
+    0.35s 静音或结尾多 2.5s 静音都会改变窗的内容，同一段语音的能量谱没变，读数却
+    能跳 7–20Hz，甚至把尾部静音量成 338Hz。章级门禁必须量“说话本身”，不能用页面
+    的空白区域决定有没有换人。
+
+    这里与 clean_audio.speech_edges 同口径：段首连续 200ms > -38dB 才算开口，
+    段尾用 -50dB 找最后一个有声窗；不足 2 秒的残段不裁，避免把短章裁没。
+    """
+    try:
+        from clean_audio import speech_edges
+        a, b = speech_edges(y)
+        if b - a >= min(len(y), int(2.0 * sr)):
+            return y[a:b]
+    except Exception:
+        pass
+    return y
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wav", default=str(OUT / "narration.wav"))
@@ -54,6 +76,8 @@ def main():
     ap.add_argument("--win", type=float, default=10.0, help="段内曲线窗长（秒）")
     ap.add_argument("--min-tail", type=float, default=2.0,
                     help="尾窗不足多少秒就丢掉，不参与曲线/极差（默认 2.0；v38 前是 0.5）")
+    ap.add_argument("--no-trim-edges", action="store_true",
+                    help="不裁章段首尾静音（旧口径；会把章间空白/结尾卡空白算进 f0）")
     ap.add_argument("--max-chapter", type=float, default=18.0, help="章间极差上限（FAIL）")
     ap.add_argument("--warn-chapter", type=float, default=10.0, help="章间极差提醒线（WARN）")
     # 门槛为什么不是 20/30：口播里的**章尾降调**本身就能让 10 秒窗的极差到 25–30Hz
@@ -110,6 +134,8 @@ def main():
         rows = []
         for s in scenes:
             seg = y[int(s["start"] * sr):int(s["end"] * sr)]
+            if not a.no_trim_edges:
+                seg = trim_speech_edges(seg, sr)
             f0, curve = f0_windows(seg, sr, a.win, min_tail=a.min_tail)
             f20 = f0_first(seg, sr)
             lab = labels[s["index"]] if s["index"] < len(labels) else f"scene {s['index']}"

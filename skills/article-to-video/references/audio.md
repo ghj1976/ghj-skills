@@ -45,8 +45,9 @@ f0 推上去。`voice.json` 里的 `preferred_seed` 只能当**起点**，不能
 还有两个会把“看起来快好了”变成白跑的坑：
 
 1. **首轮不 fail-fast。** chunk_2 在 22:19 已经打 FAIL，`tts_chunks.py` 仍继续生成 chunk_3/4；
-   这两段后来都因为 f0 偏高被丢弃，白烧约 7 分钟。现在用 `--stop-on-fail`：第一处整段 f0 不合格
+   这两段后来都因为 f0 偏高被丢弃，白烧约 7 分钟。v46 后来用 `--stop-on-fail`：第一处整段 f0 不合格
    就停，后面还没生成的段不再烧。它只停“后续新段”，当前不合格段会保留（可能要留作候选/对照）。
+   **v52 修正：≤5 段默认不启用（见文末 v52）；模型重载往往比省下的生成更贵。**
 2. **用 TTS 刚出来的 f0 选种，而不是 clean 后的 f0。** `clean_audio.py` 会裁首尾、压停顿，量到的
    整段 f0 能移动几 Hz：本片 chunk_0 从 239.0→236.7（atempo 0.92）、chunk_2 从 251.0→254.3、
    chunk_3 从 253.5→255.0。按未清理读数选出的组合，清理后可能从 17.9Hz 变成 18.3Hz 极差，直接
@@ -467,3 +468,86 @@ python check_voice.py            # 必须立刻跑：best-of-batch 可能仍在�
 **时间账（本片）**：首轮 23 分钟是 RTF 7.8x 下的环境成本；候选 57 分钟里约 8 分钟是
 tempo_sweep 结论没用、约 18 分钟是目标设错。按 v51 流程，候选可压到 15–20 分钟，
 总时长预计 1h30–1h35。→ 规则 130。
+
+## v52：5 段《Waymo 停车场》跑了 1h45——停跑、章级空白和迟到改稿各吃掉一截
+
+**触发原话**：「这次为啥这么慢，有啥可以优化的点？另外有啥可以前置搞定？」
+
+2026-12-21《Waymo 停车场》（2:40.2、35 拍、5 段）。成片本身很快：渲染 3.1 分钟；
+**慢在 TTS 反复停跑 + 对章级 f0 误读的返工**。同机 probe 仍是 7.9x，和 v51 的 8.2x 一样，
+是这台机器的基线，不是脏环境。
+
+| 阶段 | 时间 | 说明 |
+|---|---|---|
+| 读文/结构/脚本/预览 | 21:33–21:43 | 约 10 分钟；写 beat 时漏了 `mock_timeline → check_all pre` |
+| first-round TTS（chunk_0–4） | 21:43–22:16 | 约 33 分钟；实际只生成了 5 段，却重启了 4 次模型（含一次中途改稿） |
+| 候选/音色返工 | 22:16–22:52 | 约 36 分钟；chunk_3 候选 6 分钟；chunk_4 两轮候选 + 读数往返 |
+| 末尾调 tempo / 重对齐 / 渲前锁 | 22:52–23:10 | 约 18 分钟；chunk_2/3/4 的 atempo 与 3 次 rebuild |
+| 渲染 | 23:10–23:13 | 3.1 分钟，6 并发 |
+| QA/交付 | 23:13–23:19 | 约 6 分钟；17 项全 PASS |
+
+**根因（按损失排序）**
+
+1. **TTS 前没跑满 pre 门禁。** 只跑了 hooks/structure/flow/plain，没跑 `mock_timeline` +
+   `check_pauses`；04_01「每一辆都在…，每一辆都在…」到 TTS 中途才发现。为避免 chunk_4 用
+   旧文本，只能停掉已跑了 3–4 分钟的生成、重载模型；另外“喇叭有时一响”这句在 TTS 启动后
+   才补，chunk_1 虽然还没生成，但那一次模型加载白等。**文案（含“有时/至少/最多”这类限定词）
+   必须在 freeze 前定稿。**
+2. **5 段却用了 `--stop-on-fail`。** chunk_0 内部报 FAIL（实际是毛刺）、chunk_2 内部漂移
+   43Hz、chunk_3 又 FAIL；三次都停下、改天再启动，每次都重载模型约 1.5–2.5 分钟。
+   5 段片里 fail-fast 没有省下任何后续段的生成，只多了 3 次加载和 1 次半截作废。
+3. **内部 f0 读数和最终门禁不是同一把尺。** `tts_chunks.py` 直接量刚生成的 wav（带 0.35s
+   首静音、2.5s 尾静音），chunk_0 报 258.7Hz，`tempo_sweep`/clean 后同一段是 249.9Hz；
+   内部用 30Hz 当漂移红线，最终门禁是 40Hz（25–40 只 WARN）。预检把“还没 clean 的读数”
+   当结论，就会把正常段当成返工对象。
+4. **章级门禁把排版空白算进去了。** `build_audio_cont` 的末拍结束时间跟到了带 TAIL 的
+   total，`check_voice_drift` 又对章段原样切 10s 窗：结尾 2.5s 空白被 pyin 量出 338Hz。
+   原 seed22 的 chunk_4 本是 f0 233.2Hz / 漂移 22.2Hz，章级却量成 226.6Hz；换 seed23 后
+   chunk 级 248.5Hz / 22.2Hz，章级又因尾部空白变成 258.2Hz / 92.8Hz——低和高的两个坏读数
+   都不是语音在变。原 seed22 与本片最高的 249.9Hz 极差 16.7Hz，本来就在 18Hz 门内。
+   于是又跑了两轮 chunk_4 候选（约 16 分钟），直到把
+   **末拍收在 ASR 最后一句结束处 + 章段先裁首尾静音**才回到真读数。
+5. **RTF 7.9x 是环境基线。** probe 与每次 launch 都是 7.8–7.9x，preflight 干净；
+   这不是“再等一等就快”的变量。能省的是重启次数、候选轮次和改稿作废，不是模型本身。
+
+**落地（v52）**
+
+- 新增 `freeze_script.py`：`check_all --phase pre` 通过后写 `out/script_freeze.json`（按 chunk
+  存口播文本 sha1）。`tts_chunks.py` 启动时检查；**运行中还会比对 `script_data.py` 文件哈希**，
+  一旦在 TTS 期间改 `text`，在下一段生成前退出 4，而不是用旧内存文本把这一段烧完。
+  只改 `img/big/sub/layout` 不影响锁。确认改稿时：删受影响 chunk 的 wav/raw → 重跑
+  `freeze_script.py` → 再配。
+- `tts_chunks.py`：内部 f0 预检先按 `clean_audio.speech_edges` 口径裁首尾静音再量；漂移
+  FAIL 线从 30 改到 **40Hz**（25–40 只提示），比旧版更接近 clean 后的读数，但仍会有
+  几 Hz 差异；最终以 `check_voice` / `check_voice_drift` 为准。`--stop-on-fail` 的帮助
+  改成“5 段以内不建议开”。
+- `build_audio_cont.py`：末拍不是纯听时，末拍/末章收在 **ASR 最后一句的真实结束**，不再跟到
+  带 TAIL 的 total；纯听末拍仍保留自己的 hold。
+- `check_voice_drift.py`：章级模式先裁掉章节首尾静音（与 `clean_audio` 同口径）再量；提供
+  `--no-trim-edges` 仅用于复现旧读数。这样 `check_all --phase pre_render` 量的是说话本身，
+  不会被章间空白、结尾卡空白影响。
+- 流程：**`mock_timeline → check_all --phase pre → freeze_script → TTS`**。≤5 段默认一次
+  全部生成，不启用 `--stop-on-fail`；只有 ≥6 段、或连续多段都命中同一类失败时才考虑
+  提前停，且每次重启前先重新确认 `freeze`。
+
+**v52 快跑顺序（5 段片）**
+
+```bash
+python mock_timeline.py
+python check_all.py --phase pre       # 含 check_pauses --no-audio、check_title；全过再往下
+python freeze_script.py
+bash tts_preflight.sh --strict
+python tts_chunks.py --probe          # RTF 若稳定在本机基线 7–8x，按基线设 --max-rtf，不再反复 probe
+python tts_chunks.py                  # 5 段一次跑完；不要边跑边改 text
+python clean_audio.py
+python check_voice.py && python check_voice_joint.py && python check_voice_drift.py --chunks
+# 只对确实不合格的段先 tempo_sweep，再 regen_chunk2 --post --target <参考音/全片中位>
+# 首轮后先 ASR + build + check_voice_drift（章级）再开候选，避免章级读数到 pre_render 才暴露
+python align_asr2.py && python build_audio_cont.py
+python check_voice_drift.py
+```
+
+**可省的账（本次估算）**：pre 跑满 + 文本锁少 1 次半截作废/重载（约 5–7 分钟）、5 段不
+stop-on-fail 少 2–3 次模型加载（约 4–6 分钟）、章级量说话段少 chunk_4 的两轮候选和
+反复对齐（约 15–20 分钟）。首轮 5 段 20 分钟与候选一轮 6 分钟仍是本机 RTF 下的硬成本，
+总计有望从 1h45 压到约 1h10。→ 规则 132–135。

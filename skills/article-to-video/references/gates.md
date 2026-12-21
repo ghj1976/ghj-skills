@@ -27,6 +27,14 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 “先 build_audio_cont 或加 --chunks”；一旦 narration 生成，`pre_render` 与交付仍按时间轴章边界量。
 另外 v48 的 `align_asr2.py` 按 chunk 缓存，改 atempo 只重转变化段（全量 156.8s→全命中 4.1s）。
 
+**v52：章级音色只量说话段；末拍不跟结尾卡空白。** `check_voice_drift.py` 在章级模式先按
+`clean_audio` 口径裁掉章节首尾静音（`--no-trim-edges` 保留旧读数，仅用于复现）；
+`build_audio_cont.py` 的末拍（非纯听）收在 ASR 最后一句的真实结束，不跟到带 `TAIL` 的 total。
+否则结尾 2.5s 空白会被 pyin 量成 338Hz，逼出“换种子→重对齐→又 FAIL”的返工。
+相关门槛：TTS 前 `mock_timeline.py → check_all.py --phase pre → freeze_script.py`；
+≤5 段默认一次生成，不启用 `--stop-on-fail`；`tts_chunks.py` 内部 f0 预检先裁首尾静音、
+漂移红线 40Hz，只能当预筛（仍与 clean 后差几 Hz），最终以 `check_voice` / `check_voice_drift` 为准。
+
 输出是一张表：`<阶段> <脚本> PASS/FAIL/SKIP`，FAIL 时把它自己的 `[FAIL]` 行带出来；
 有 FAIL 退出码 1。`--json out/gates.json` 给脚本或人二次消费。老项目少了某个新脚本会显示 SKIP，不算失败。
 
@@ -42,7 +50,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | pre | `check_pauses.py --no-audio` | 相邻分句不同头（<4 字相同） | 声音像叠在一起（v20） |
 | tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985；**段间 cps 偏离全片中位 >12% WARN / >18% FAIL**（v43） | 音色漂移（v34 改整段口径）；某段整体快/慢一档（v43） |
 | tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 2.5s 余弦 ≥0.95（2.5s 低但 6s ≥0.975 只 WARN）；atempo ≥0.80 | 拼接处换人（v27）；2.5s 内容边界误报（v39） |
-| tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz；尾窗 <2s 不参与 | 收尾变尖（v34）；0.77s 残窗误报（v39） |
+| tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz；尾窗 <2s 不参与；章段先裁首尾静音（v52） | 收尾变尖（v34）；0.77s 残窗误报（v39）；空白导致的 7–20Hz 假读数（v52） |
 | tts | `check_audio_tails.py` | 每个 chunk 最后 100ms ≤ -45dBFS | 末字/尾音被 `clean_audio` 段尾裁切（v49） |
 | 自检 | `tts_chunks.py --probe` | RTF = 生成耗时/音频时长 ≤5（v50 默认，原 10；0 关闭）；正式段 RTF 也打印；**不在 check_all 里，开跑前手动跑** | 生成突然变慢（v39）；8x 漏过 10x 白烧种子（v50） |
 | audio | `check_audio.py` | 无瞬态/爆音；最长停顿 ≤0.65s；切点=开口 ±0.15s；−16 LUFS / 真峰 ≤−1.0dB | 开头刺啦、段落卡顿 |

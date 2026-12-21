@@ -646,4 +646,38 @@
     用 `patch_timeline.py` 同步 `out/timeline.json`（不要重新 ASR/重建）。如果确实重建了
     timeline，渲染前**必须**重跑 `check_cuts.py --fix` 和 `check_sync.py`。
 
+132. **TTS 前先跑满 pre 门禁并上文本锁（v52）。** 顺序固定为
+    `mock_timeline.py → check_all.py --phase pre → freeze_script.py → tts_chunks.py`。
+    2026-12-21《Waymo 停车场》只跑了 hooks/structure/flow/plain，漏了
+    `check_pauses --no-audio`（04_01 两个分句都以“每一辆都在”开头）和“喇叭有时一响”的
+    事实限定，到 TTS 中途才发现；已生成的 chunk_4 白烧，chunk_1 那次启动的模型加载也白等，
+    重载又等了数分钟。`freeze_script.py` 把每段口播文本 sha1 写进 `out/script_freeze.json`；
+    `tts_chunks.py` 启动时和不一致就退出 4，运行中还会比对 `script_data.py` 文件哈希，
+    在下一段生成前拦住中途改稿。只改 `img/big/sub/layout` 不受影响；确认改 `text` 后要
+    删掉受影响 wav/raw、重跑 `freeze_script.py` 再配。**“有时/至少/最多/超过”这类限定词
+    必须在锁前定稿，不能到配音后再补。**
+
+133. **≤5 段一次跑完，不要用 `--stop-on-fail`；内部 f0 预检只是预筛，最终门槛以 clean 后三关为准（v52）。**
+    本片 5 段，`--stop-on-fail` 在 chunk_0/2/3 三次停下，每次重启都要重载模型 1.5–2.5 分钟，
+    却没省下任何后续段的生成。段数 ≤5 时默认一次生成全部，再 clean 后按三关只补真正不合格的段；
+    ≥6 段或同一类失败连续出现时再考虑提前停。`tts_chunks.py` 的 f0 预检现在先按
+    `clean_audio.speech_edges` 裁首尾静音再量，漂移 FAIL 线改为 40Hz（25–40 只提示），
+    比旧版更接近 clean 后的读数，但仍会有几 Hz 差异；不要把还没 clean 的 258.7Hz 当成
+    “这段不行”（clean 后可能是 249.9Hz），最终以 `check_voice` / `check_voice_drift` 为准。
+
+134. **章级音色只量说话段；末拍不能把结尾卡 TAIL 圈进最后一章（v52）。**
+    `check_voice_drift.py` 在章级模式先裁掉章节首尾静音（与 `clean_audio` 同口径），
+    `build_audio_cont.py` 的末拍（非纯听）收在 ASR 最后一句的真实结束，不再跟到带 `TAIL`
+    的 total。原实现下，最后 2.5s 空白会被 pyin 量成 338Hz：同一段 chunk_4 逐 chunk 是
+    22.2Hz，章级却能变成 92.8Hz，逼出一轮 chunk_4 候选（约 16 分钟）。看见章级 f0/漂移
+    与 chunk 级差很多，先查时间轴末尾有没有空白和章段首尾静音，不要先换种子。
+    `--no-trim-edges` 只用来复现旧读数，不用于交付。
+
+135. **RTF 7–8x 可能是宿主基线，先定基线再决定熔断（v52）。** 本片 probe 和每次 launch
+    都是 7.8–7.9x，preflight 干净、无占卡进程，同机前后项目也稳定 7–8x；这不是“清场后
+    就能到 2x”的变量。preflight 通过且连续两次 probe 都落在同一档时，把 `VOX_MAX_RTF`
+    设成“基线 + 1–2x”（并在 README 记录），不要再反复 probe / 清场 / 换种子；
+    优化重点转向：减少重启、≤5 段一次跑完、先 tempo_sweep 再候选、避免中途改稿。
+    如果 RTF 从基线突然翻倍，再查 CPU/GPU 抢占或环境变化。
+
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

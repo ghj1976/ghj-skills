@@ -17,6 +17,7 @@
 | **0.8 钩子（默认必做）** | `out/钩子清单.md` + `STRUCTURE["hooks"]` / `["dropoff"]` | **≥3 条钩子、含 1 条反差 + 1 条冲突**（从原文抄，不自造）；开场 6 拍走完「先进 → 更牛 → 冲突 → 土办法 → 让梗响 → 转折+路线图」；八卦/名单片再加 1 条前 15 秒可回收悬念；`check_hooks.py` PASS（v37/v41） |
 | **0.9 结构** | `out/结构卡.md` + `script_data.STRUCTURE`（含 `cast` / `opening` / 每章 `when` / 每章 `t`） | **一章只回答一个问题**；口播报了条数就必须等量；**分组名装得下该组每一章**（逐章做容器填空，答"沾一点边"就换）；**叙事顺序也定了**（要新认识的人 ≤3、第 1 拍锚物、章节时间单调、章长预算差 ≤1.8）；`check_structure.py --card` PASS（缺 v36 四个字段直接 FAIL）→ 再跑一遍不带 `--card` 的（承诺数=章数、单章 ≤40s、交接句覆盖率 ≥60%） |
 | 1 脚本 | `script_data.py`，35–50 个 beat、≥8 种版式 | **0–3 秒有画面 + 结论**；前 20 秒四拍走完（炸点→炸点→判断→路线图）；每一拍回答本章问题的下一步；总长 2:15–3:30；同版式不连续；**`check_flow.py` PASS**（开场锚词兑现、正文时间单调、每章首拍报号、章长差 ≤1.8——v36，专治"不熟悉这个人 / 素材拼接 / 很跳跃"） |
+| **1.5 冻稿** | `out/script_freeze.json` | 写 beat 后**先 `mock_timeline.py`**，再 `check_all.py --phase pre`（含 `check_pauses --no-audio` / `check_title`）全过 → `freeze_script.py`；此后 TTS 期间改 `text` 会被 `tts_chunks.py` 拒绝（v52） |
 | 2 配音 | 2–7 个长段 WAV（清单片一场景一段） | **先跑 `tts_preflight.sh --strict` 清 CPU/GPU，再跑 `tts_chunks.py --probe`**（v50 起 RTF >5 先处理环境，v39/v41）；`check_voice.py` PASS：**整段 f0** 在参考 ±8%、段间极差 ≤18Hz、MFCC ≥0.985、段内 10s 极差 ≤30Hz（v34 改整段口径）；`--baseline` 与上一版 MFCC ≥0.99；**`check_voice_joint.py` PASS：相邻段 f0 差 ≤10Hz、交界 MFCC 余弦 ≥0.95（2.5s 低但 6s≥0.975 只 WARN，v39）、atempo 在 0.88–1.05**（v27，专治“1:14 突然换了个人”）；**`check_voice_drift.py` PASS：逐章 f0、章间 ≤18Hz**（v34，专治“收尾那章变尖了”；v39 起尾窗<2s 不参与）——**三个都 PASS 才渲** |
 | 2.5 清理 | `clean_audio.py` 处理过的长段 | 段首无瞬态、长停顿 ≤0.55s、语速统一；每段只做一次 atempo（≥0.80） |
 | 3 音频 | 连续 `narration.wav`、音乐/音效、混音 | `check_audio.py` PASS：开头无瞬态、无爆音、切点=开口、−16 LUFS |
@@ -103,6 +104,10 @@ python article_prep.py "E:\obsidian\推文\SRE\某篇文章.md"
 1. 读 `out/article_digest.md`：**先看“字数 → 时长预估”**，原文 2000 字就是 6 分钟，
    要 2:15–3:15 就得砍掉四到五成；砍不动就是还没找到突破点（阶段 1）。
 2. 改 `script_data.py`（场景、beat、`img` 文件名用 `article_prep.py` 给的 `img01.png`；要动态片段时写 `VIDEO_SRC` / `CLIP_SRC` 并在 beat 第 9 位标 `True`）。
+   **写完后先 `python mock_timeline.py`，再 `python check_all.py --phase pre`**（没有 mock timeline，
+   `check_pauses --no-audio` 读不到时间轴，“相邻分句同头”会漏到 TTS 中途才炸）；全过后
+   `python freeze_script.py` 上锁，再开始配音。TTS 期间只允许改 `img/big/sub/layout` 等画面字段；
+   改 `text` 必须退出 TTS、删掉受影响 chunk、重新上锁（v52）。
 3. **有原片时先扫“事件帧”，再分配到 beat**：0.15–0.5s 步长拼图找“出事”的 1–3 秒，
    它进开场（不足 2 秒就上三段式 `make_hook_clip.py`），准备/滑行帧留给讲原因那一章（规则 50/51）。
 4. 选音色：默认用内置 `voices/q1`（女声，已去伴奏），直接就能配音；要换音色用 `make_voice_ref.py`，或把 4–8 秒的 `audio/prompt_ref.wav` 放进项目（项目内的会覆盖内置音色）。

@@ -17,8 +17,13 @@ v39 速度预检：`python tts_chunks.py --probe` 生成一段约 10 秒的测�
 1.2–2x，5x 留 2.5 倍余量）：超过就退出 2，先把 GPU/进程/WSL 状态弄干净，
 别带着慢生成跑完整片或一整个种子网格。正式生成每段也会打印 rtf，
 超过阈值会在写完当前段后停下。`--max-rtf 0` 关闭。
+
+v52：启动时检查 out/script_freeze.json，运行中比对 script_data.py 哈希，口播改稿就退出 4；
+内部 f0 预检先裁首尾静音，漂移红线 40Hz，但它只是预筛，最终以 clean 后三关为准。
+≤5 段一次跑完，不要用 --stop-on-fail；模型重载比省下的生成更贵。
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -116,6 +121,16 @@ def f0_report(path, win=10.0):
         y, sr = sf.read(str(path), dtype="float32")
         if y.ndim > 1:
             y = y.mean(1)
+        # v52：生成刚结束的 wav 带首尾静音；首段 0.35s / 尾段 2.5s 空白会把
+        # 10s 固定窗的读数推高 7–20Hz（本片同一段 raw 报 258.7、clean 后 249.9）。
+        # 内部预检先按 clean_audio 的口径裁首尾，再量，避免把正常段误判成 FAIL。
+        try:
+            from clean_audio import speech_edges
+            a0, b0 = speech_edges(y)
+            if b0 - a0 >= min(len(y), sr * 2):
+                y = y[a0:b0]
+        except Exception:
+            pass
 
         def med(seg):
             f = librosa.pyin(seg, fmin=60, fmax=400, sr=sr, frame_length=2048)[0]
@@ -139,6 +154,10 @@ def chunk_text(gi):
              if a <= x["scene"] <= b and x["id"] not in EXCLUDE
              and x["text"].strip()]          # 纯听镜头没有台词，不占 chunk 文本
     return " ".join(parts)
+
+
+def _script_sha():
+    return hashlib.sha1((BASE / "script_data.py").read_bytes()).hexdigest()
 
 
 def apply_tempo(path):
@@ -170,9 +189,33 @@ def main():
                     help="生成耗时/音频时长 的上限倍率（v50 起默认 5；0=不限制；"
                          "环境变量 VOX_MAX_RTF 可覆盖）")
     ap.add_argument("--stop-on-fail", action="store_true",
-                    help="某段整段 f0 检查不合格就停，不再继续烧后面的段（v46；"
-                         "多段长片建议开，避免后段注定要重配还继续生成）")
+                    help="某段整段 f0 检查不合格就停（v46）。5 段以内不建议开："
+                         "每停一次都要重载模型（约 1.5–2.5 分钟），往往比跑完再只补失败段更慢")
+    ap.add_argument("--ignore-freeze", action="store_true",
+                    help="忽略 out/script_freeze.json（v52；默认文本变化就拒绝加载模型）")
     a = ap.parse_args()
+    script_sha = _script_sha()
+    try:
+        from freeze_script import mismatches
+        bad = mismatches()
+    except Exception as e:
+        bad = None
+        print(f"[freeze] 跳过文本冻结检查：{e}", flush=True)
+    if bad:
+        if a.ignore_freeze:
+            print("[freeze] WARN 口播与冻结锁不一致，--ignore-freeze 继续：", flush=True)
+            for k, why in bad:
+                print(f"  chunk_{k}: {why}", flush=True)
+        else:
+            print("[freeze] 口播文本与 out/script_freeze.json 不一致，先不加载模型：", flush=True)
+            for k, why in bad:
+                print(f"  chunk_{k}: {why}", flush=True)
+            print("  确认是改稿：删掉受影响 chunk 的 wav/raw，重跑 freeze_script.py，再配。"
+                  "只是没上锁/要强行配，用 --ignore-freeze。", flush=True)
+            return 4
+    elif bad is None:
+        print("[freeze] 尚未上锁：TTS 前建议跑 `python freeze_script.py`（只改画面不受影响）。",
+              flush=True)
     if not Path(PROMPT).exists():
         raise SystemExit(
             f"缺少音色参考 {PROMPT}：用 make_voice_ref.py 生成，或拷一份 4–8 秒、文本已知的音频到 audio/prompt_ref.wav")
@@ -220,6 +263,11 @@ def main():
         if out.exists():
             print("跳过", gi, flush=True)
             continue
+        if not a.ignore_freeze and _script_sha() != script_sha:
+            print("  << STOP：script_data.py 在 TTS 运行期间被改过。"
+                  "正在生成的文本已不是当前文件里的文本，继续跑会产出错稿；"
+                  "先退出、改完并删掉受影响 chunk，再重跑 freeze_script.py。", flush=True)
+            return 4
         text = chunk_text(gi)
         if len(text) > 300:
             print(f"  [warn] chunk {gi} 文本 {len(text)} 字 > 300：VoxCPM2 单段上限 "
@@ -252,8 +300,11 @@ def main():
             bad = []
             if ref_f0 and abs(dev) > 0.08:
                 bad.append(f"音区（vs 参考 {dev:+.1%}）")
-            if drift > 30.0:
+            if drift > 40.0:
                 bad.append(f"段内漂移 {drift:.0f}Hz")
+            elif drift > 25.0:
+                print(f"  [warn] 段内 10s 窗极差 {drift:.1f}Hz（>25，未越 40Hz 红线）："
+                      f"先记着，clean 后用 check_voice_drift 复核", flush=True)
             if peer is not None and abs(f0 - peer) > 12.0:
                 bad.append(f"跟已出的段差 {f0 - peer:+.1f}Hz")
             print(f"  chunk {gi} 整段 f0={f0:.1f}Hz（前20s {f20:.1f}）"

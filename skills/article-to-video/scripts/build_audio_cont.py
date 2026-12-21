@@ -318,6 +318,18 @@ def main():
     # 旁白结束 = 最后一拍的结束（末拍通常是纯听镜头，它的 3.5s 要完整拿到），
     # 结尾卡排在它后面。用 `len(buf)-TAIL` 算会让末拍被结尾卡截掉一半：
     # 实测 3.5s 的「声音还在」只剩 1.69s，示波器扫到一半就硬切。
+    # v52：末拍不是纯听时，ASR 的最后一句结束时间往往早于带 TAIL 的 total。
+    # 若仍把 total 当末拍结束，末章会把结尾卡空白一起圈进去，check_voice_drift
+    # 的 10s 窗会量到 338Hz 的伪漂移，逼出一轮 10 分钟的候选返工。把末拍/末章
+    # 收在真实旁白结束处；纯听末拍要保留自己的 hold，所以跳过。
+    if beats and beats[-1].get("layout") != "listen":
+        last_asr = (asr or {}).get(str(len(GROUPS) - 1))
+        if last_asr:
+            real_end = offsets[-1] + float(last_asr["times"][-1])
+            if real_end < float(beats[-1]["end"]):
+                beats[-1]["end"] = round(real_end, 4)
+                beats[-1]["duration"] = round(
+                    beats[-1]["end"] - beats[-1]["start"], 4)
     t = round(float(beats[-1]["end"]), 4)
     total = max(len(buf) / SR, t + TAIL)
     need = int(round(total * SR))

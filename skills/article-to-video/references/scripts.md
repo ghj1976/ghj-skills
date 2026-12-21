@@ -29,6 +29,9 @@
   检查 CPU 上有没有高占用的旧 python/ffmpeg、GPU 上有没有其他 compute app。v41 实测后台一个
   CPU 进程会把 RTF 从 1.2x 拖到 7–11x；有高占用或占卡就退出 2。它不能放进 Windows Python 的
   `check_all`，开 TTS 前手动跑；先清场，再 `tts_chunks.py --probe`。
+- `freeze_script.py` — **v52 TTS 文本冻结锁（不是门禁）**：`check_all --phase pre` 通过后运行，
+  写 `out/script_freeze.json`；`tts_chunks.py` 启动时和运行中都会核对，口播改稿就退出 4。
+  只改画面字段不影响锁；确认改 `text` 后删受影响 wav/raw，重跑本脚本再配。
 - `legacy/regen_chunk.py` — 旧版单段重生成，**新项目别用**（用 `regen_chunk2.py --post --target auto`）。
   留在 `scripts/legacy/` 是让老项目还能找到它；`cp scripts/*.py` 不会拷它。
 - `voice_plan.py` — **v39 候选全局选择（不是门禁）**：读 `audio/cand/`（按 manifest 的文本 sha1 过滤旧候选）、
@@ -46,6 +49,10 @@
 
 复制到项目里、和 `script_data.py` 放在一起；`voices/` 也要一起拷（内置 q1 音色）。默认假设 `audio/chunk_0..N.wav`、`out/`、Windows Python/ffmpeg；音色优先用 `audio/prompt_ref.wav`，没有就用 `voices/<VOICE>/`。
 
+- `scripts/freeze_script.py` — **TTS 文本冻结锁（v52，新增）**：`check_all --phase pre` 通过后
+  写 `out/script_freeze.json`（每段口播文本 sha1）；`tts_chunks.py` 启动时检查，运行中还会
+  比对 `script_data.py` 文件哈希，在下一段生成前拦住中途改稿。`--check` 只校验不写；
+  只改 `img/big/sub/layout` 不触发。确认改 `text` 后，删受影响 wav/raw → 重跑本脚本。
 - `scripts/tts_chunks.py` — VoxCPM2 长段配音（默认 q1 音色，自动套用 `voice.json` 的 atempo）。
   **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；
@@ -53,8 +60,11 @@
   **v39 加 `--probe` 速度预检**：约 10 秒测试句打 RTF；默认超过 `--max-rtf 5` 退出 2（v50 从 10 收紧）。
   正式段也打 `rtf`，超过阈值会在当前段写完后停下（`--max-rtf 0` 关闭）。RTF 异常先查卡/进程，
   别再铺开跑种子网格。v50 起 10x 太松：实测 8x 会漏过、白烧整批种子；干净环境 1.2–2x，5x 留 2.5 倍余量。
-  **v46 加 `--stop-on-fail`**：整段 f0 不合格就退出 3，不再生成后面的段；首轮多段片建议开。
-  它保留当前不合格段（便于对照），只省掉后面注定要重配的生成。
+  **v46 加 `--stop-on-fail`**：整段 f0 不合格就退出 3，不再生成后面的段。
+  **v52 收紧用法**：≤5 段不建议开——每次停下都要重载模型 1.5–2.5 分钟，往往比跑完再补
+  失败段更慢；≥6 段或同一类失败连续出现时才用。内部 f0 预检先按 `clean_audio.speech_edges`
+  裁首尾静音再量，漂移 FAIL 线 30→40Hz（25–40 只提示）；启动时检查文本冻结锁，运行中
+  比对 `script_data.py` 哈希，改稿就退出 4，不再白烧下一段。
 - `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。
   **v49**：段尾不再要求“最后 200ms 连续 > -38dB”，改用 **-50dB 找最后一个有声窗 + 0.25s 余量**，
   避免末字尾音里的短气口被误判成静音（本片「彩蛋」的「蛋」曾被整字切掉）。段首仍用 200ms
@@ -91,6 +101,8 @@
   v34 那条片子前 20 秒 242.8Hz 合格、整段 275.3Hz、收尾章 290Hz，两个门禁全 PASS。
   **渲染之前跑它**，别等成片被说"后面变尖了"。
   v39：短于 2s 的尾窗不参与（`--min-tail`，默认 2.0；`0.5` 回旧口径）——0.77s 残窗曾被量成 360Hz。
+  **v52**：章级模式先裁掉章节首尾静音（与 `clean_audio` 同口径；`--no-trim-edges` 只作复现旧读数），
+  避免章间空白/结尾卡空白把 f0 读数推高或推低 7–20Hz；章段与 chunk 的读数应能互相印证。
 - `scripts/align_asr.py` — 16kHz faster-whisper 词级对齐 → `asr_times.json`。
 - `scripts/fix_boundaries.py` — 只用静音判据修切点（中文数字被转写错时用），`--dry` 先看会改哪几处。
 - `scripts/fix_cps.py` — **切点漂移主修法（v13）**：按“字/秒越界”判据，用音节流 + 听音尾匹配
@@ -120,6 +132,8 @@
 - `scripts/build_audio_utils.py` — 垫乐、音效、混音、SRT、解说稿。
 - `scripts/build_audio_cont.py` — 连续音频 + 分轨 + `timeline.json`；切点吸附到开口。
   **v41：全局吸附后再把每组首拍钉回 `offsets[gi]`**（首句轻声起音被漏检时，章节标签不会晚 1.65s）。
+  **v52**：末拍不是纯听时，末拍/末章收在 ASR 最后一句的真实结束，不再跟到带 `TAIL` 的 total
+  （否则结尾卡空白会被章级音色门禁量成伪漂移）；纯听末拍保留 hold。
 - `scripts/patch_timeline.py` — **只改画面不重算时间**：把 `script_data` 的
   `layout/img/big/eyebrow/extras/**clip**` 同步进 `out/timeline.json`（并重写 srt / 解说稿），
   不碰 `build_audio_cont`，`fix_cps.py` 的切点不会被冲掉。**v33 起连 `clip` 一起同步**——
