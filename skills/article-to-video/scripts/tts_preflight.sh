@@ -59,7 +59,7 @@ ps -eo pid=,pcpu=,pmem=,etime=,args= 2>/dev/null \
   | awk '$0 ~ /(python|ffmpeg|ffprobe)/ && $0 !~ /tts_preflight/ && $0 !~ /awk/ {print}' \
   | head -15 | sed 's/^/  /' || true
 
-echo "提示：跑完 tts_chunks.py --probe 再正式生成；RTF 正常约 1.2–2x（干净环境），>10x 先别开种子网格。"
+echo "提示：跑完 tts_chunks.py --probe 再正式生成；RTF 正常约 1.2–2x（干净环境），>5x 先别开种子网格。"
 if [ "$STRICT" -eq 1 ]; then
   if [ -n "$heavy" ]; then
     echo "RESULT: FAIL —— 有高 CPU 进程；先杀掉/等待，或确认它不是别的会话在跑 TTS。" >&2

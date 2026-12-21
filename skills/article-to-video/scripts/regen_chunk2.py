@@ -22,10 +22,15 @@ clean_audio.py（可用 TEMPO_MAP 逐段调速）/ check_voice.py。
 v39：候选落盘同时在 audio/cand/manifest.json 记录文本 sha1；voice_plan.py 只使用
 与当前 chunk 文本一致的候选，避免文案改过以后把旧 take 当成新候选。
 接缝打分与 check_voice_joint 对齐：2.5s 低但 6s 上下文 ≥0.975 不按换人重罚。
-每个候选打印 rtf；超过 --max-rtf（默认 10，0=关）就选完当前候选后停下，别烧完整张种子表。
+每个候选打印 rtf；超过 --max-rtf（v50 起默认 5，0=关）就选完当前候选后停下，别烧完整张种子表。
 
 v48：--stop-on-ok（默认关）+ --ok-tol 6。候选一进目标窗口 6Hz、漂移/接缝合格就停，
 不必把 20/24/26 整张种子表跑完；漂移 40–50 的候选先 tempo_sweep 再决定补不补。
+
+v50：--stop-on-pass（默认关，需配 --post）。候选同时满足参考 ±8%、与现有成品段的
+全片极差 ≤18Hz、段内 10s 极差 ≤40Hz、LTAS ≥0.90、接缝 2.5s/6s 规则时，立即选它写
+chunk_<i>_raw.wav 并停该段后续种子。--max-rtf 默认 10→5：实测 1.3x 与 8x 会跳变，
+8x 漏过 10x 会白烧整批种子；干净环境 1.2–2x，5x 留 2.5 倍余量。
 """
 import argparse
 import hashlib
@@ -99,6 +104,28 @@ def candidate_ok(f, tgt, drift, seam, seam6, ok_tol, max_drift):
     return abs(f - tgt) <= ok_tol and drift <= max_drift and seam_ok
 
 
+def pass_ok(f, ref_f0, drift, ltas_val, seam, seam6, other_f0s,
+            ref_tol=0.08, max_spread=18.0, max_drift=40.0, min_ltas=0.90):
+    """--stop-on-pass 的唯一判据：候选直接过成片音色硬门槛，不等整批跑完。
+
+    other_f0s 是已经存在的成品段 chunk_*.wav 整段 f0（不含当前段）；候选要和它们
+    同处一条全片带内。缺读数（NaN/空）不阻塞单段项目；任何一项不达标就继续抽。
+    """
+    if not all(np.isfinite(x) for x in (f, ref_f0, drift, ltas_val)):
+        return False
+    if ref_f0 <= 0 or abs(f - ref_f0) / ref_f0 > ref_tol + 1e-9:
+        return False
+    if drift > max_drift or ltas_val < min_ltas - 1e-9:
+        return False
+    seam_ok = (seam is None or seam >= 0.95
+               or (seam6 is not None and seam6 >= 0.975))
+    if not seam_ok:
+        return False
+    vals = [float(v) for v in other_f0s if np.isfinite(v)]
+    vals.append(float(f))
+    return max(vals) - min(vals) <= max_spread + 1e-9
+
+
 def seam_cos(a, sa, b, sb, sec=2.5):
     """上一段尾 sec 秒 vs 这一段头 sec 秒的 MFCC 余弦（和 check_voice_joint 同一套）。"""
     from skill_common import cos as jcos, mfcc_emb_audio as jemb
@@ -149,10 +176,16 @@ def main():
                     help="一出现目标窗口内且漂移/接缝合格的候选就停（省后续 seed 的生成时间；默认关）")
     ap.add_argument("--ok-tol", type=float, default=6.0,
                     help="--stop-on-ok 的 f0 目标窗口（默认 ±6Hz；别设成 1–2Hz，否则又变成追单点）")
+    ap.add_argument("--stop-on-pass", action="store_true",
+                    help="候选直接过成片音色硬门槛（参考 ±8%%、全片极差 ≤18Hz、漂移 ≤40Hz、"
+                         "LTAS ≥0.90、接缝）就写 chunk_<i>_raw.wav 并停本段后续 seed；"
+                         "默认关，需配 --post（v50）")
     ap.add_argument("--max-rtf", type=float,
-                    default=float(os.environ.get("VOX_MAX_RTF", "10")),
-                    help="单个候选 生成耗时/音频时长 的上限倍率（默认 10；0=不限制）")
+                    default=float(os.environ.get("VOX_MAX_RTF", "5")),
+                    help="单个候选 生成耗时/音频时长 的上限倍率（v50 起默认 5；0=不限制）")
     a = ap.parse_args()
+    if a.stop_on_pass and not a.post:
+        ap.error("--stop-on-pass 需要配 --post：否则量不到成品漂移和接缝读数")
 
     ref, rsr = load_wav(base.PROMPT)
     ref_f0 = f0_first(ref, rsr)
@@ -188,6 +221,20 @@ def main():
             else:
                 print(f"  chunk{gi}: --target auto 但 {prev_file.name} 不存在，退回参考音 {tgt:.1f}",
                       flush=True)
+        other_f0s = []
+        if a.stop_on_pass:
+            for j in range(n_groups):
+                if j == gi:
+                    continue
+                pf = base.AUD / f"chunk_{j}.wav"
+                if not pf.exists():
+                    continue
+                try:
+                    pf0, _ = f0_windows(*load_wav(pf), min_tail=1.0)
+                    if np.isfinite(pf0):
+                        other_f0s.append(float(pf0))
+                except Exception:
+                    pass
         prev_y = None
         if prev_file.exists():
             prev_y, prev_sr = sf.read(str(prev_file), dtype="float32")
@@ -195,6 +242,7 @@ def main():
                 prev_y = prev_y.mean(1)
         text = base.chunk_text(gi)
         cands = []
+        pass_pick = None
         slow = False
         for seed in [int(x) for x in a.seeds.split(",")]:
             t0 = time.time()
@@ -238,19 +286,27 @@ def main():
                 sf.write(str(cand_dir / f"chunk_{gi}_seed{seed}.wav"), y, 48000, subtype="PCM_16")
                 record_candidate(cand_dir, gi, seed)
             cands.append((score, seed, y, f, c, lc))
-            if a.stop_on_ok:
-                if candidate_ok(f, tgt, drift, seam, seam6, a.ok_tol, a.max_drift):
-                    print(f"  << STOP-OK：seed={seed} 已在目标 {tgt:.1f}±{a.ok_tol:.1f}Hz 窗口内，"
-                          f"漂移={drift:.1f}、接缝通过；不再烧后续 seed。"
-                          f"若全局极差还差一点，再对这段跑 tempo_sweep.py。", flush=True)
-                    break
+            stop_now = False
+            if a.stop_on_pass and pass_ok(f, ref_f0, drift, lc, seam, seam6, other_f0s):
+                pass_pick = cands[-1]
+                print(f"  << STOP-PASS：seed={seed} 过成片硬门槛（参考 {ref_f0:.1f}Hz ±8%，"
+                      f"与现有 {len(other_f0s)} 段全片极差 ≤18Hz、漂移 {drift:.1f} ≤40Hz、"
+                      f"LTAS {lc:.3f} ≥0.90、接缝通过）；选它并停本段后续 seed。", flush=True)
+                stop_now = True
+            if a.stop_on_ok and candidate_ok(f, tgt, drift, seam, seam6, a.ok_tol, a.max_drift):
+                print(f"  << STOP-OK：seed={seed} 已在目标 {tgt:.1f}±{a.ok_tol:.1f}Hz 窗口内，"
+                      f"漂移={drift:.1f}、接缝通过；不再烧后续 seed。"
+                      f"若全局极差还差一点，再对这段跑 tempo_sweep.py。", flush=True)
+                stop_now = True
             if a.max_rtf and rtf > a.max_rtf:
                 slow = True
                 print(f"  << STOP：候选 RTF {rtf:.1f}x > {a.max_rtf:.1f}x（生成速度异常）。"
                       f"本段只保留已出的候选，不再继续后面的种子；修好环境后再跑。"
                       f"要放宽用 --max-rtf {rtf * 1.2:.0f}，关闭用 --max-rtf 0。", flush=True)
+                stop_now = True
+            if stop_now:
                 break
-        best = min(cands, key=lambda x: x[0])
+        best = pass_pick if pass_pick is not None else min(cands, key=lambda x: x[0])
         _, seed, y, f, c, lc = best
         out = base.AUD / f"chunk_{gi}_raw.wav"
         sf.write(str(out), y, 48000, subtype="PCM_16")

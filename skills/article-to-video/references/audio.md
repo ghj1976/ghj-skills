@@ -157,7 +157,7 @@ model.tts_model.generate_with_prompt_cache(
   一个后台 CPU 进程就足以把 RTF 从 1.2x 拖到 7–11x（v41 实测）。有人就排队，先去做版式预览、
   发布文案这些不占卡的活；自己遗留的测试进程要立刻杀掉。
 - **开跑第二件事：先测速度，再决定要不要铺开。** `python tts_chunks.py --probe` 只生成约 10 秒，
-  报告 `RTF = 生成耗时 / 音频时长`。干净环境约 1.2–2x，v39 慢环境曾到 7x；默认 `--max-rtf 10`，
+  报告 `RTF = 生成耗时 / 音频时长`。干净环境约 1.2–2x，v39 慢环境曾到 7x；默认 `--max-rtf 5`（v50 从 10 收紧），
   超过就退出 2，先重启干净进程/WSL、查 GPU 利用率，不要边慢边跑一整个种子网格。
   正式生成每段也打印 `rtf`，超过阈值会在当前段保留后停下；`--max-rtf 0` 关闭。
   探针不要缩成 3 秒：每次调用的固定开销会把短测 RTF 抬高（本项目 3.2s 探针 10.8x、
@@ -195,7 +195,7 @@ python -m venv --system-site-packages .venv-tts
 
 ```bash
 bash scripts/tts_preflight.sh --strict        # v41：先看 CPU 有没有旧 python/ffmpeg，GPU 有没有占卡
-python tts_chunks.py --probe                 # v39 速度预检；RTF > 10 先处理环境
+python tts_chunks.py --probe                 # v39 速度预检；RTF >5（v50 起）先处理环境
 python tts_chunks.py                         # 生成 2–7 段长配音（可 --part/--of 分段跑）
 python regen_chunk2.py --seeds 20,21,22,23   # 每段 4 次；候选落 audio/cand/ + manifest
 python voice_plan.py                         # 有候选时按全片 f0/接缝约束选一组；--apply 写回 raw
@@ -357,3 +357,65 @@ chunk 内部的字不会被它切；**成片里“断一下”多半是 chunk �
 
 本次代价：发现到修好约 20 分钟（补尾→重对齐→重渲）；如果首轮就跑了段尾门禁，可以直接
 在清理后拦住，重对齐/重渲各一次。→ 规则 127。
+
+## 生成慢/返工多：先冻结文案，再一次一批 + 达标即停（v50）
+
+**触发**：2026-12-19《现金奶牛》（2:31.7、38 拍、16 项门禁全 PASS）全流程约 **2h25**；
+其中 TTS 生成约 **55 分钟**，终版渲染只有 **3.5 分钟**（12:56–12:59:51，6 并发）。
+慢不在渲染，也不在模型步数，而是**文案在 TTS 后又改、种子分批抽、8x RTF 没熔断、
+两次误杀渲染**。
+
+| 阶段 | 时间 | 说明 |
+|---|---|---|
+| TTS 准备/首轮 | 10:43 起 | 同机 RTF 在 1.3x 与 8x 间跳变；前段候选约 4 分钟/个 |
+| chunk_0 三轮选种 | 11:30–12:41 | 首轮 11:30–11:41；`regen0b` 4 seeds 约 13 分钟（8x）；`regen0c` 4 seeds 1 分 54 秒（1.3x）；`regen0d` 6 seeds 18 分钟（8x） |
+| 对齐/构建 | 12:41–12:48 | 正常 |
+| 两次误杀渲染 | 12:53–12:56 | 把 PowerShell 的 UTF-8 日志乱码当成渲染坏了 |
+| 终版渲染 | 12:56–12:59:51 | 约 3.5 分钟（6 并发） |
+| 封面/对照图/交付 | 13:04–13:06 | 正常 |
+
+**根因（按损失排序）**
+
+1. **文案没冻结：chunk_0 被同一轮返工改了两次，旧候选全部作废。**
+   ① 开场 5 拍实际 17.21s vs 最长章 34.07s，`check_flow` 章长差 **1.98 FAIL**；
+   为了过门禁在开场补第 4 拍，chunk_0 文案第一次变。
+   ② 新加的短过渡拍带了逗号，TTS 在逗号处停 0.16s，`00_03` 语速 **3.27 字/秒 < 3.4**，
+   `check_sync` FAIL；去掉逗号，chunk_0 文案第二次变。两次都让 `manifest` 里旧候选的文本
+   sha1 失效，前面的种子搜索白做。
+2. **章长预算贴线，没有留余量。** 原预算 19s vs 35s（比值 1.84），修后目标 34.07/20.85≈1.63；
+   当时已接近 1.8 红线。**预算比值目标 ≤1.6，至少留 15% 余量**；别等实际时长出来再补拍。
+3. **种子分 3 批抽，且最后一批已经合格还继续跑。** chunk_0 分 4+4+6 三批，每次都重载模型；
+   `regen0d` 6 个种子里第 2 个（seed 27）已经合格，脚本仍跑完 seed 28–31，约 **12 分钟纯浪费**。
+   一批跑齐 + 候选过完整硬门槛就停即可。
+4. **8x RTF 漏过 10x 熔断。** `regen0b` 约 13 分钟、`regen0d` 18 分钟都是 8x；原默认
+   `--max-rtf 10` 不拦，多个种子白烧。干净环境 1.2–2x，**默认 5x** 留 2.5 倍余量；
+   8x 时只应出当前候选就停，清场后再继续。
+5. **PowerShell 把 UTF-8 日志显示成乱码，误判渲染失败。** Python 写 UTF-8，PowerShell
+   `Get-Content` 默认按本地代码页解；日志文件没坏，却因此杀掉两次正常渲染（12:53–12:56）。
+   用 `Get-Content -Encoding UTF8`；判断渲染是否活着看输出文件 mtime/大小/ffmpeg 进程，不看乱码。
+
+**落地（v50）**
+
+- `regen_chunk2.py --stop-on-pass`（默认关，需配 `--post`）：候选同时满足参考 ±8%、
+  与现有成品段全片极差 ≤18Hz、段内 10s 极差 ≤40Hz、LTAS ≥0.90、接缝 2.5s≥0.95
+  或 6s≥0.975 时，立即选它写 `chunk_<i>_raw.wav` 并停本段后续 seed；已有的
+  `--stop-on-ok --ok-tol 6` 保留（目标窗口口径）。
+- `tts_chunks.py` / `regen_chunk2.py` / `templates/run_env.sh` 的 `--max-rtf` 默认 10→5。
+- 流程顺序：**冻结文案 → 首轮 fail-fast → 先用实际时长对齐并跑 `check_flow` / `check_sync`，
+  确认章长/切点/语速不再改 → 才一章一批选种（`--stop-on-pass`）→ `voice_plan` / clean / 三关 → 渲染。**
+- 写文案时：**短过渡拍不要用逗号**（会被读成停顿，cps 掉到 3.4 以下）；章长预算目标 ≤1.6；
+  首轮后任何文案/标点改动都要重跑受影响段并重新对齐，别急着开种子。
+
+**v50 快跑顺序**
+
+```bash
+python tts_chunks.py --stop-on-fail            # 1) 首轮；默认 RTF >5 就停
+python align_asr2.py && python check_flow.py && python check_sync.py   # 2) 用实际时长验章长/切点
+# 3) 文案/标点冻结后，一章一批；候选过成片硬门槛就停
+python regen_chunk2.py --chunks 0 --seeds 27,26,20,21,22,23 --post --target auto --stop-on-pass
+python voice_plan.py --apply && python clean_audio.py
+```
+
+按本次时间线，`--stop-on-pass` 单独可省掉 `regen0d` 尾部约 12 分钟；5x 熔断会拦住 8x 批次的
+后续种子；冻结文案能省掉 chunk_0 后两轮选种。它们把 55 分钟 TTS 里可避免的返工先砍掉，
+不是让模型本身变快。→ 规则 128；环境注意见 environment.md「PowerShell 与 UTF-8 日志」。

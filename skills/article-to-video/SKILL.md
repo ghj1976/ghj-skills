@@ -55,6 +55,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 10. **讲清楚比讲全更值时间**：砍支线、砍案例数、砍行话、**外来典故先交底**（一磅肉要说出《威尼斯商人》的剧情）；"听懂了"才算过（规则 13/90/93–95/120）。
 11. **开场是钩子，不是背景片**：0–3 秒先把反差砸下来，3.15 亿方这类规模后移；开场 >20s 警告、>26s 判 FAIL；压短后章长差 >1.8 就先砍最长章（规则 114）。
 12. **交接问题只问一次**：上一章末拍问，下一章首拍直接答，别把同一个问句再念一遍（规则 115）；**文章 GIF 必须转 `clip`**，只当图片只会动首帧（规则 116）。
+13. **先冻结文案，再选种**：首轮配音后先用实际时长对齐验章长/切点，再一次一批 `regen_chunk2.py --post --stop-on-pass`；章长预算目标 ≤1.6（留 15% 余量），短过渡拍不用逗号（规则 128）。
 
 ## 开工
 
@@ -131,6 +132,8 @@ work/<创建日>_<slug>/
 | 生成很慢 / 候选越跑越久 / RTF 7–11x | `tts_preflight.sh --strict` → `tts_chunks.py --probe` | audio.md（v41 规则 111、v39 规则 102–105） |
 | 又跑了一个多小时 / 一个种子一个种子试 | `tts_chunks.py --stop-on-fail` → `regen_chunk2.py --post` 一次跑齐 → `voice_plan.py --apply` | audio.md「v46 的种子搜索成本账」；规则 122 |
 | 生成总时长 >1 小时 / 8 个候选 / 改完一段又要重对齐全片（v48） | 候选先 seed20 + `--stop-on-ok --ok-tol 6` → 漂移 40–50 先 `tempo_sweep` → `check_voice_drift --chunks --max-drift 35 --max-chapter 15` → `align_asr2`（按 chunk 缓存） | audio.md「v48 的提速账」；规则 124–126 |
+| 又跑了两个多小时 / chunk0 文案改两次 / 种子分三批 / RTF 8x 没停（v50） | 冻结文案 → 首轮后先对齐验 `check_flow`/`check_sync` → 一章一批 `regen_chunk2.py --post --stop-on-pass` → `--max-rtf` 默认 5；章长预算留 15%（目标 ≤1.6） | audio.md「v50 的返工账」；规则 128 |
+| PowerShell 日志满屏乱码 / 以为渲染坏了 | 读日志用 `Get-Content -Encoding UTF8`；看输出文件 mtime/进程，别凭乱码杀渲染 | environment.md「PowerShell 与 UTF-8 日志」；troubleshooting.md |
 | 音色差几 Hz / 不想再跑 5 分钟种子 | `tempo_sweep.py --chunks N`（先扫 atempo） | audio.md（v40 规则 106） |
 | 渲完才发现音色漂移 / 切点修完音色变了 | `check_all.py --phase pre_render` | gates.md（v40 规则 107） |
 | 显示不全 / 卡顿 / 冻结 / 断音 | `qa_video.py` | visual.md、troubleshooting.md |
@@ -147,11 +150,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–126（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–128（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v41 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v50 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

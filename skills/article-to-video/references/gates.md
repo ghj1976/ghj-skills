@@ -35,7 +35,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | 阶段 | 脚本 | 判据（阈值） | 专治 |
 |---|---|---|---|
 | pre | `check_hooks.py` | 钩子 ≥3 且含反差+冲突；第 1 拍锚词；`fancy` 早于 `plain`；梗不被同拍否定 | 开头划走（v37） |
-| pre | `check_structure.py --card` | `cast` ≤3、开场锚物、章节时间单调、每章首拍报号、章长差 ≤1.8 | 不熟的人 / 拼接感（v36） |
+| pre | `check_structure.py --card` | `cast` ≤3、开场锚物、章节时间单调、每章首拍报号、章长差 ≤1.8（v50：预算目标 ≤1.6，留 15%） | 不熟的人 / 拼接感（v36） |
 | pre | `check_structure.py` | 承诺条数=章数；单章 ≤40s/≤8 拍；`groups` 装得下每章；handoff 覆盖率 ≥60%；章末问题不在下一章首拍重复（v42） | 说三件讲七件（v11/v14/v16/v18）；复读机（v42） |
 | pre | `check_flow.py` | 开场 >20s WARN / >26s FAIL（v42）；面板版式 extras 不得为空（v42） | 开场 25 秒划走；空白 KPI/面板 |
 | pre | `check_plain.py` | 行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章 / 外来典故必须交底（v44） | 太深奥看不懂（v35）；梗不响（v44） |
@@ -44,7 +44,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 2.5s 余弦 ≥0.95（2.5s 低但 6s ≥0.975 只 WARN）；atempo ≥0.80 | 拼接处换人（v27）；2.5s 内容边界误报（v39） |
 | tts | `check_voice_drift.py` | 章间 ≤18Hz；单段 10s 极差 ≤40Hz；尾窗 <2s 不参与 | 收尾变尖（v34）；0.77s 残窗误报（v39） |
 | tts | `check_audio_tails.py` | 每个 chunk 最后 100ms ≤ -45dBFS | 末字/尾音被 `clean_audio` 段尾裁切（v49） |
-| 自检 | `tts_chunks.py --probe` | RTF = 生成耗时/音频时长 ≤10（默认；0 关闭）；正式段 RTF 也打印；**不在 check_all 里，开跑前手动跑** | 生成突然变慢（v39） |
+| 自检 | `tts_chunks.py --probe` | RTF = 生成耗时/音频时长 ≤5（v50 默认，原 10；0 关闭）；正式段 RTF 也打印；**不在 check_all 里，开跑前手动跑** | 生成突然变慢（v39）；8x 漏过 10x 白烧种子（v50） |
 | audio | `check_audio.py` | 无瞬态/爆音；最长停顿 ≤0.65s；切点=开口 ±0.15s；−16 LUFS / 真峰 ≤−1.0dB | 开头刺啦、段落卡顿 |
 | audio | `check_pauses.py` | 带句号的一拍内部 ≥0.15s 静音 | 复读机（v20） |
 | audio | `check_cuts.py` | 切点前 80ms ≤ −34dB；无「晚半句」 | 图比声早/晚（v15/v28） |
@@ -206,8 +206,8 @@ python check_title.py --file out/发布文案.md     # 不过就改到过，退�
 - [ ] 35–50 个 beat；总长 2:15–3:30（单点讲透 2:15–3:00 正常；用户明确要 5 分钟时按比例放宽到 60–70 个 beat / 4:30–5:00，且只围绕一个突破点）；字幕每行 ≤ 15 个中文字。
 - [ ] 2–7 个长段配音（清单片一场景一段）；段间基频极差 ≤18Hz 且落在参考 ±8%；4.5–6.5 字/秒；`check_voice.py` PASS。
 - [ ] **先做 CPU/GPU 预检再测速**：`bash scripts/tts_preflight.sh --strict` → `python tts_chunks.py --probe`，
-      RTF >10 退出 2；正式生成每段也会打 `rtf`。v41 实测 GPU 空着但后台 CPU 进程占满时，
-      RTF 从 1.2x 变 7–11x；先清场能省几十分钟。
+      RTF >5 退出 2（v50 默认；原 10）；正式生成每段也会打 `rtf`。v41 实测 GPU 空着但后台 CPU 进程占满时，
+      RTF 从 1.2x 变 7–11x；v50 实测 8x 漏过 10x 会白烧整批种子，先清场能省几十分钟。
 - [ ] **`check_voice_joint.py` PASS**：相邻段 f0 差 ≤10Hz（WARN ≤6Hz）、交界 2.5s MFCC 余弦 ≥0.95
       （v39：2.5s 低于 0.95 但 6s 上下文 ≥0.975 时降 WARN，别为内容边界重配）、
       每段 atempo 在 0.88–1.05 且没有一段 <0.80。命名/口径：`check_voice` 管“每段 vs 参考音”，

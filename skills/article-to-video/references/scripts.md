@@ -23,7 +23,7 @@
   `f0_*` / `mfcc_*` / `db_track` / `silence_*` / `report`。v38 把 14 个门禁里抄了 2–9 份的口径收在这里：
   **改一次口径，全部门禁同步**（v34 的教训就是改了三个、漏了一个，靠观众听出来）。
   单独 `python skill_common.py` 什么都不做。
-- `templates/run_env.sh` — 项目环境模板：`VIDEO_*`、`VOX_MAX_RTF` 与 `WSLENV` 已经写好，只改 `<占位符>`。
+- `templates/run_env.sh` — 项目环境模板：`VIDEO_*`、`VOX_MAX_RTF`（v50 起默认 `5`）与 `WSLENV` 已经写好，只改 `<占位符>`。
   它把规则 33（漏登记就静默回落示例文案）和规则 55（路径变量别进 `WSLENV`）固化成了文件。
 - `tts_preflight.sh` — **v41 TTS 预检（不是门禁）**：WSL 里跑 `bash scripts/tts_preflight.sh --strict`，
   检查 CPU 上有没有高占用的旧 python/ffmpeg、GPU 上有没有其他 compute app。v41 实测后台一个
@@ -50,9 +50,9 @@
   **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；
   FAIL 时给出带 `--post --target <上一段 f0>` 的 regen 命令。
-  **v39 加 `--probe` 速度预检**：约 10 秒测试句打 RTF；默认超过 `--max-rtf 10` 退出 2。
+  **v39 加 `--probe` 速度预检**：约 10 秒测试句打 RTF；默认超过 `--max-rtf 5` 退出 2（v50 从 10 收紧）。
   正式段也打 `rtf`，超过阈值会在当前段写完后停下（`--max-rtf 0` 关闭）。RTF 异常先查卡/进程，
-  别再铺开跑种子网格。
+  别再铺开跑种子网格。v50 起 10x 太松：实测 8x 会漏过、白烧整批种子；干净环境 1.2–2x，5x 留 2.5 倍余量。
   **v46 加 `--stop-on-fail`**：整段 f0 不合格就退出 3，不再生成后面的段；首轮多段片建议开。
   它保留当前不合格段（便于对照），只省掉后面注定要重配的生成。
 - `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。
@@ -64,9 +64,12 @@
   实测差 15.5Hz）与 `--target auto`（贴**上一段成品**的整段 f0）；打分里加「段内极差 >30Hz 重罚」
   「接缝余弦 <0.965 重罚」。**这是唯一推荐的重挑方式**，不要再"试两个种子→看结果→再试两个"。
   v39：接缝打分改用门禁同口径（2.5s 低但 6s≥0.975 不重罚）；候选写 manifest 文本 sha1；
-  每个候选打 `rtf`，超过 `--max-rtf 10` 就选完当前候选后停下。
+  每个候选打 `rtf`，超过 `--max-rtf 5`（v50 从 10 收紧）就选完当前候选后停下。
   **v48**：`--stop-on-ok`（默认关）+ `--ok-tol 6`——候选 f0 进入目标窗口、漂移 ≤`--max-drift`、
   接缝通过就立即停，不再烧后面的 seed；候选网格第一列先出 seed20，漂移 40–50 先 `tempo_sweep`。
+  **v50**：`--stop-on-pass`（默认关，需配 `--post`）——候选同时过成片硬门槛（参考 ±8%、
+  与现有成品段全片极差 ≤18Hz、段内 10s 极差 ≤40Hz、LTAS ≥0.90、接缝 2.5s/6s 规则）就
+  立即选它写 `chunk_<i>_raw.wav` 并停本段后续 seed；不再把整批跑完。
 - `scripts/regen_chunk.py` — 老版单段重生成（保留兼容，参数写死目标 243Hz）。
 - `scripts/make_voice_ref.py` — 从视频/音频抽音色：词级时间戳 → 切片 → 去伴奏 → `voices/<name>/`。
 - `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；门禁参考音 ±8%、段间 ≤18Hz；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。

@@ -174,9 +174,12 @@
 | 挑出来的种子"离参考音最近、离上一段最远" | 打分只看参考音距离，没看接缝 | `regen_chunk2.py` 打分已加「接缝余弦 <0.965 重罚」「段内极差 >30Hz 重罚」；v39 起接缝只在与 6s 同低时重罚（对齐 check_voice_joint 兜底） |
 | **接缝 2.5s 只有 0.922，但换 8 个种子都不行；6s 上下文其实是 0.985** | 2.5s 窗跨在"上一句句尾 / 下一句句首"，MFCC 对内容敏感；不是换人 | v39：`check_voice_joint.py` 用 `--min-cos-6s 0.975` 兜底（2.5s 低但 6s 高只 WARN）；`regen_chunk2` 接缝打分同步。**别往段尾加静音骗窗口** |
 | **`check_voice_drift` 说开场段内漂移 133Hz，10s 曲线最后一项是 360** | 章尾残窗只有 0.77s（句尾升调 + 空拍），pyin 的 360Hz 是伪值 | v39：`check_voice_drift --min-tail 2.0`（默认）；`--min-tail 0.5` 可回旧口径。**先看曲线长度，再决定换种子** |
-| **TTS 首轮 45s/段，后面一个候选 6 分钟还越来越慢** | 生成速度退化（GPU 利用率低 / 进程或 WSL 状态），又在继续铺种子 | `tts_chunks.py --probe` 先测 RTF；默认 `--max-rtf 10` 超限退出 2（`0` 关）；正式段与 regen 候选都打 rtf，慢就停。先重启干净进程/查卡，不要合并成 60 秒段 |
+| **TTS 首轮 45s/段，后面一个候选 6 分钟还越来越慢** | 生成速度退化（GPU 利用率低 / 进程或 WSL 状态），又在继续铺种子 | `tts_chunks.py --probe` 先测 RTF；v50 起默认 `--max-rtf 5` 超限退出 2（`0` 关；原 10 太松，8x 会漏过）；正式段与 regen 候选都打 rtf，慢就停。先重启干净进程/查卡，不要合并成 60 秒段 |
 | **候选很多，人工对矩阵选不出一致的一组；或改过文案后候选混着旧 take** | 逐段选漏了相邻差/全片极差；候选没有文案指纹 | v39：`regen_chunk2` 写 `audio/cand/manifest.json`（文本 sha1）；`voice_plan.py` 按全片硬约束一次选，`--apply` 写回 raw；旧文案候选默认忽略 |
 | **2:43 的片子跑了 1h50，候选生成 28–32 分钟** | 追单点 f0 铺满 20/24/26 三列；漂移 40–50 不先扫 atempo；TTS 中改文案让候选作废 | v48：候选第一列先 seed20；`regen_chunk2 --stop-on-ok --ok-tol 6`；`tempo_sweep` 一分钟能修的不要补 seed；TTS 前冻结文本（规则 125–126） |
 | **只改一段 atempo，ASR 又把五段全转一遍（每轮 2.6 分钟）** | `align_asr2` 没有缓存；每次全量 Whisper | v48：按 chunk 缓存 `audio/asr_cache.json`，全量 156.8s→4.1s，单段变化 34.7s；改 atempo 只重转变化段。ASR 前先 `check_voice_drift --chunks --max-drift 35 --max-chapter 15` 看风险，别等对齐后才发现章窗口越线（规则 124/126） |
+| **2:31 的片子跑了 2h25；chunk0 文案在 TTS 后改两次，候选白做（v50）** | 开场实际 17.21s vs 34.07s 章长差 1.98 FAIL → 补拍改文案；短过渡拍带逗号被停 0.16s → cps 3.27<3.4 FAIL → 去逗号再改；两次都让 manifest 旧候选失效。章长预算 19 vs 35 已 1.84，贴线没余量 | v50：冻结文案 → 首轮后先对齐验 `check_flow`/`check_sync` → 再选种；章长预算目标 ≤1.6（留 15%）；短过渡拍不用逗号；改文案后旧候选自动失效，别接着抽（规则 128） |
+| **RTF 8x 没停，6 个种子白烧 18 分钟 / 第 2 个已合格还跑完后 4 个（v50）** | 原 `--max-rtf 10` 太松，实测 1.3x 与 8x 跳变；种子分 4+4+6 三批且无早停，重载模型 | v50：默认 `--max-rtf 5`（干净 1.2–2x，留 2.5 倍余量）；一章一批跑齐 + `regen_chunk2 --post --stop-on-pass`（参考 ±8%/全片 ≤18Hz/漂移 ≤40Hz/LTAS ≥0.90/接缝，过即写 raw 停）；已有 `--stop-on-ok --ok-tol 6` 仍可用 |
+| **PowerShell 日志满屏乱码，以为渲染挂了，杀掉正常渲染（v50）** | Python 写 stdout 是 UTF-8，PowerShell 5 `Get-Content` 默认按本地代码页解；日志文件本身没坏 | `Get-Content -Encoding UTF8 out\render.log`，命令前设 `$env:PYTHONIOENCODING="utf-8"` 和 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`；看输出文件 mtime/大小/进程判断，别凭乱码杀渲染；或像本片 `_launch_render.py` 用 Python 设 env 启 render（environment.md） |
 | 一个 chunk 50 秒以上，段内自己就漂 | 50 秒 ≈ 两章，VoxCPM2 段内会缓慢漂 | 把 `GROUPS` 拆成"一场景一段"（本片可拆成 5 段），再用 `--post --target auto` 逐段贴近 |
 | 白渲一整片（3.4 分钟） | 音频还改着就开渲 | **`check_voice` + `check_voice_joint` + `check_voice_drift` 三个都 PASS 才渲** |

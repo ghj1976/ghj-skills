@@ -13,8 +13,9 @@
       项目的 project_config.py 里写 TEMPO 可以覆盖。
 
 v39 速度预检：`python tts_chunks.py --probe` 生成一段约 10 秒的测试音，报告
-`生成耗时 / 音频时长`（RTF）。默认 `--max-rtf 10`：超过就退出 2，先把 GPU/进程/
-WSL 状态弄干净，别带着慢生成跑完整片或一整个种子网格。正式生成每段也会打印 rtf，
+`生成耗时 / 音频时长`（RTF）。默认 `--max-rtf 5`（v50 从 10 收紧；干净环境
+1.2–2x，5x 留 2.5 倍余量）：超过就退出 2，先把 GPU/进程/WSL 状态弄干净，
+别带着慢生成跑完整片或一整个种子网格。正式生成每段也会打印 rtf，
 超过阈值会在写完当前段后停下。`--max-rtf 0` 关闭。
 """
 import argparse
@@ -165,8 +166,8 @@ def main():
     ap.add_argument("--probe", action="store_true",
                     help="只跑一段约 10 秒的测试，报告 RTF；超过 --max-rtf 退出 2")
     ap.add_argument("--max-rtf", type=float,
-                    default=float(os.environ.get("VOX_MAX_RTF", "10")),
-                    help="生成耗时/音频时长 的上限倍率（默认 10；0=不限制；"
+                    default=float(os.environ.get("VOX_MAX_RTF", "5")),
+                    help="生成耗时/音频时长 的上限倍率（v50 起默认 5；0=不限制；"
                          "环境变量 VOX_MAX_RTF 可覆盖）")
     ap.add_argument("--stop-on-fail", action="store_true",
                     help="某段整段 f0 检查不合格就停，不再继续烧后面的段（v46；"
@@ -200,15 +201,14 @@ def main():
         gen = time.time() - t
         rtf = gen / max(dur, 1e-6)
         print(f"[probe] audio={dur:.2f}s gen={gen:.1f}s rtf={rtf:.1f}x"
-              f"（干净环境约 1.2–2x；>10x 先查 CPU 抢占/占卡；越小越快）", flush=True)
+              f"（干净环境约 1.2–2x；>5x 先查 CPU 抢占/占卡；越小越快）", flush=True)
         if a.max_rtf and rtf > a.max_rtf:
             print(f"RESULT: FAIL —— probe RTF {rtf:.1f}x > {a.max_rtf:.1f}x：生成速度异常。"
                   f"先查卡/进程（nvidia-smi、ps）、重启 WSL/干净进程后再跑；"
                   f"要放宽阈值用 --max-rtf {rtf * 1.2:.0f}，要关闭用 --max-rtf 0。", flush=True)
             return 2
-        if rtf > 8.0:
-            print(f"[warn] RTF {rtf:.1f}x 偏慢：正式段可能更慢；可先用 --max-rtf 8 再测一次",
-                  flush=True)
+        if rtf > 5.0:
+            print(f"[warn] RTF {rtf:.1f}x 偏慢：正式段可能更慢；干净环境应约 1.2–2x", flush=True)
         print("RESULT: PASS —— probe 速度正常", flush=True)
         return 0
 

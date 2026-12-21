@@ -88,6 +88,18 @@ Pillow 可以直接加载带空格的 `.otf` 路径。不要依赖 fontconfig。
 - `.agents/skills/...` 在 Windows 侧可能是 WSL 符号链接，Windows Python 读不到（`WinError 1920`）；
   要测试 skill 脚本，先复制到普通目录（如 `_skilltest/`）再跑。
 
+## PowerShell 与 UTF-8 日志
+
+- Python 脚本 `print` 以 UTF-8 写日志/管道；Windows PowerShell 5 的 `Get-Content` 不指定编码时按
+  系统代码页（GBK）解，中文会变成 `鈥?` 之类的乱码。**日志文件本身没坏**，别因为控制台乱码判定
+  渲染失败、杀掉正常进程（v50《现金奶牛》实测误杀两次，12:53–12:56）。
+- 正确读法：`Get-Content -Encoding UTF8 out\render.log -Tail 40`；命令前可设
+  `$env:PYTHONIOENCODING="utf-8"; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8`。
+- 判断渲染是否还活着，看 `out/*.mp4` / 临时帧的 mtime、大小和 ffmpeg/python 进程，不看乱码文本。
+- 容易被 PowerShell 引号/编码绊住的 `VIDEO_*` 环境变量，可以像本片 `_launch_render.py` 那样：
+  用 Python `os.environ` 设好后 `runpy.run_path("render.py", run_name="__main__")`，`sys.argv`
+  原样传参数，绕开 shell 转义和代码页。
+
 ## torchcodec / ZIP-Enhancer
 
 VoxCPM2 的 `ZipEnhancer` 用 `torchaudio.load`，而 torchaudio 2.11 默认走 torchcodec。Windows 上如果没装 **shared** FFmpeg（WinGet 的 Gyan 包是静态编译），会报：
