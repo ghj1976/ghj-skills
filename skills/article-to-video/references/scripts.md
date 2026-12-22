@@ -154,9 +154,12 @@
   回答“素材里到底有没有那一下、在哪一帧”，并会把“画中画/转场”这类伪峰值标出来。
 - `scripts/make_action_hook.py` — **动作三段式**：原速 → 慢放回放（minterpolate）→ 收势，
   压白闪/抖动/「啪！0.015 秒」冲击字，直接写 `clips/<beat_id>/` 帧序列（改顶部 CONFIG 即可）。
-- `scripts/render.py` — 竖屏渲染器（**卡片内容自带六种机位运动 `beat_motion()`/`motion_box()`、
-  `card_composite_big()` 1.22 倍底图视口、`bg_for_card()` 浅压暗 + 上下 scrim**；
-  **`python render.py parallel 6` 多进程分段渲染**；**场景首拍黑场淡入 `SCENE_FADE=0.22`（章节呼吸，v18）**；静帧推近 + 动态 B-roll + 自适应压暗 + 下划线修复 + `poster` 竖卡 + `cover` 整屏 + **`phone` 设备卡（竖屏整帧不裁）** + **`diptych` 前后对照** + 超宽横幅深色卡底 + **文字类版式的满幅视频窗口 `clip_window`** + **图表版式的模糊动态底 `clip_bg_fill`** + `assets/` 回落；9 种结构版式 `chat`/`layers`/`flow`/`compare`/`bars`/`kpi`/`list`/`terminal`/`quote`，数据走 beat 的 `extras`；大字几何由 `layout_text_box()` / `fit_text_in_box()` 统一决定）。
+- `scripts/render.py` — 竖屏渲染器（**卡片内配图按全局时间连续机位 `image_card_box(b, t_abs, bw, bh)`：
+  1.22 倍底图视口、按图片名固定相位、z=1.04–1.09，同图跨拍不重置（v53；`beat_motion()`/`motion_box()`
+  只保留给 `t_abs=None` 的旧路径）；`poster_card` 同样接收 `t_abs`；**整帧位置固定、不做按拍
+  `slow_zoom`**，光扫 `light_sweep(frame, (t % 8.0) / 8.0)` 全片 8 秒周期；`card_composite_big()`、
+  `bg_for_card()` 浅压暗 + 上下 scrim**；
+  **`python render.py parallel 6` 多进程分段渲染**；**场景首拍黑场淡入 `SCENE_FADE=0.22`（章节呼吸，v18）**；固定卡片窗口（整帧不推近）+ 动态 B-roll + 自适应压暗 + 下划线修复 + `poster` 竖卡 + `cover` 整屏 + **`phone` 设备卡（竖屏整帧不裁）** + **`diptych` 前后对照** + 超宽横幅深色卡底 + **文字类版式的满幅视频窗口 `clip_window`** + **图表版式的模糊动态底 `clip_bg_fill`** + `assets/` 回落；9 种结构版式 `chat`/`layers`/`flow`/`compare`/`bars`/`kpi`/`list`/`terminal`/`quote`，数据走 beat 的 `extras`；大字几何由 `layout_text_box()` / `fit_text_in_box()` 统一决定）。
 - `scripts/check_structure.py` — **结构卡门禁**：口播承诺条数 vs 章节数（`part` 去重；
   条数词表含「件/个/条/步/种/**笔**」，名词表含「事/问题/…/**账**」，序数「第二笔账」不算承诺）、
   单章时长/拍数上限、每章 `q` 与 `handoff` 是否齐全；**v14 起还查“分组装不装得下章节”**：

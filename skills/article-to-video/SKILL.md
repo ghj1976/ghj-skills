@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 长段配音、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 长段配音、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -58,6 +58,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 12. **交接问题只问一次**：上一章末拍问，下一章首拍直接答，别把同一个问句再念一遍（规则 115）；**文章 GIF 必须转 `clip`**，只当图片只会动首帧（规则 116）。
 13. **先冻结文案，再选种**：首轮配音后先用实际时长对齐验章长/切点，再一次一批 `regen_chunk2.py --post --stop-on-pass`；章长预算目标 ≤1.6（留 15% 余量），短过渡拍不用逗号（规则 128）。
 14. **TTS 前先把门禁跑满并上锁**：`mock_timeline.py` → `check_all --phase pre` → `freeze_script.py`；≤5 段一次跑完（`--stop-on-fail` 只给 ≥6 段）；章级音色只量说话段，末拍不得带 `TAIL`（规则 132–135，v52）。
+15. **整帧位置固定，不按拍重置推近（v53）**：每拍 2–5% 整帧推近再弹回，会让每次切镜“跳一下”，同一张图连拍最明显；卡片窗口固定，卡片内配图的慢速机位按全局时间连续，光扫按 8 秒全片周期（规则 136）。
 
 ## 开工
 
@@ -128,6 +129,7 @@ work/<创建日>_<slug>/
 | 太深奥 / 看不懂 | `check_plain.py` | structure.md（v35 讲透版） |
 | 某个典故/梗观众听不懂（一磅肉、潘多拉…） | `check_plain.py` | structure.md（v44 外来典故先交底） |
 | 图和话对不上 / 太早太晚 | `check_cuts.py` + `check_sync.py` → `beat_sheet.py` | troubleshooting.md |
+| 切换镜头时画面“跳一下” / 图没换也在跳（v53） | 抽切点前后 1 帧：卡片顶边是否变、同图切点卡片区 MAD；看 `render.py` 是否还在按拍 `slow_zoom` | visual.md 运动规则；troubleshooting.md；规则 136 |
 | 全是文字 / 像 PPT | `check_visual_mix.py` | visual.md 图要多、字要少 |
 | 信息多但只讲一部分 / 名单说不全 / 想让人暂停截图 | `check_flow.py`（table extras 非空）+ `check_visual_mix.py` | visual.md「表格版式：信息多、只讲一部分时用」 |
 | 文章里的 GIF 不动 / 声纳只显示首帧 | `check_visual_mix.py`（GIF 未走 clip 直接 FAIL） | visual.md「文章里的 GIF 是动画，不是图片」 |
@@ -158,11 +160,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–128（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–136（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v50 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v53 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

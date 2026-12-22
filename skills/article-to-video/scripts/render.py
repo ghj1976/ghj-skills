@@ -2,7 +2,7 @@
 """1080×1920 竖屏：动态大字、模糊底图、30fps。
 
 图片镜头：
-  - 静帧 card/hook/full：整图按比例进卡片，整帧慢推近 + 光扫；
+  - 静帧 card/hook/full/poster：整图进固定卡片窗口；卡片内配图按全局时间连续慢速机位（跨拍不重置），整帧固定 + 光扫；
   - 超宽横幅（gap > 0.28h）：深色卡底 + 上下细边，不用“同图放大模糊填空”（会成色块）；
   - poster：竖构图/近方形插画，卡片按图片比例收窄，让图铺满卡片（先裁掉原图空白边）；
   - cover：竖幅照片整屏铺满，上下渐变 scrim 给大字和字幕让位；
@@ -31,6 +31,7 @@ import os
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -1114,7 +1115,7 @@ def draw_table(frame, b, lt):
       · ledger：第 2 列放大成主数字，适合“规模 vs 结局”；
       · cards ：每行一张卡，适合 2–3 家公司的同类死法；
       · chips ：左分类 + 右公司药丸，适合“死法 × 公司”分类速查。
-    表格都自带按行入场；stage 仍走整帧轻推近 + 光扫，不会在编码时冻结。
+    表格都自带按行入场；整帧固定不推近，靠光扫（全片周期）保证编码时不冻结。
     """
     ex = b.get("extras") or {}
     style = str(ex.get("style") or "roster")
@@ -1261,7 +1262,7 @@ def cover_card(frame, b, lt):
     """竖幅照片/竖屏片段整屏铺满（cover），上下渐变 scrim 给大字和字幕让位。
 
     近 9:16 的素材放进 16:9 卡片会在两侧留几百像素空；整屏 cover 只裁掉几个百分点。
-    带 `clip` 时逐帧取片段帧（9:16 现场视频），此时画面自己在动，不再套整帧推近。
+    带 `clip` 时逐帧取片段帧（9:16 现场视频），画面自己在动；整帧位置固定，不做按拍推近。
     """
     if b.get("clip") and (CLIPS / b["clip"] / "meta.json").exists():
         src = clip_frame_image(b, lt)
@@ -1296,7 +1297,7 @@ def clip_card(frame, b, lt, y=540, h=608):
     """把原片镜头按 beat 时长线性铺进图片卡（静音 B-roll）。
 
     不做循环、不在结尾冻结：整段素材按 beat 时长映射，短素材自然放慢，
-    每帧都在动。推近交给素材本身，所以这个镜头不再套整帧 slow_zoom。
+    每帧都在动。推近交给素材本身；整帧位置固定（v53 起镜头不再套整帧 slow_zoom）。
     """
     cid = b["clip"]
     meta = clip_meta(cid)
@@ -1355,7 +1356,7 @@ def clip_window(frame, b, lt):
     """文字类版式底下的「满幅原片窗口」：1080×764，按原始画幅贴，不裁不拉伸。
 
     画面上方留给大字（y≈130–420），下方留给字幕（y≈1400）。窗口本身自带
-    逐帧推进，所以这些镜头不再套整帧推近。
+    逐帧推进；整帧位置固定，不套按拍推近。
     """
     cid = b["clip"]
     meta = clip_meta(cid)
@@ -1451,21 +1452,25 @@ def draw_diptych(frame, b, lt):
     return frame
 
 
-def poster_card(frame, b, lt, prog=0.0, y=540, h=800):
+def poster_card(frame, b, lt, prog=0.0, y=540, h=800, t_abs=None):
     """竖构图插画（原图左右大片空白）：卡片按插画比例收窄，让图铺满卡片。
 
     宽卡片 contain 一张 0.73 比例的竖图，两侧会剩几百像素的空，观众看到的是
     “一张纸上画了个小人”。改成窄卡片后插画顶到卡片四边，留白交给深色背景；
     前提是先用 image_margins.py 把原图的空白边裁掉（比例已是内容比例）。
+    t_abs 给定时用全局时间连续机位（跨拍不重置）；None 保留旧的按 beat 推近。
     """
     src = fg_for(b["img"])
     nw = max(1, int(round(src.width * h / src.height)))
-    # 竖卡也让它自己在动：先按 1.12 倍画好，再每帧裁一个推近的视口
+    # 竖卡也让它自己在动：先按 1.12 倍画好，再按全局时间裁连续视口
     aw, ah = int(nw * 1.12), int(h * 1.12)
     art = src.resize((aw, ah), Image.LANCZOS)
-    z = 1.0 + 0.12 * prog
-    vw, vh = aw / z, ah / z
-    box = motion_box(aw, ah, vw, vh, prog, "push")
+    if t_abs is not None:
+        box = image_card_box(b, t_abs, aw, ah)
+    else:
+        z = 1.0 + 0.12 * prog
+        vw, vh = aw / z, ah / z
+        box = motion_box(aw, ah, vw, vh, prog, "push")
     art = art.crop(box).resize((nw, h), Image.BILINEAR)
     x = (W - nw) // 2
     pad = 26
@@ -1518,6 +1523,37 @@ MOTION_MODES = ("push", "pan_l", "push", "pan_r", "pull", "pan_up")
 _CARD_BIG = {}
 
 
+_CARD_PHASE = {}
+
+
+def _card_phase(img_key):
+    """按图片名给一个固定的机位相位，同一张图的取景跨拍连续。"""
+    if img_key not in _CARD_PHASE:
+        _CARD_PHASE[img_key] = (zlib.crc32(img_key.encode("utf-8")) % 628) / 100.0
+    return _CARD_PHASE[img_key]
+
+
+def image_card_box(b, t_abs, bw, bh):
+    """卡片内画面的连续机位（全局时间驱动，不按 beat 重置）。
+
+    旧版每拍从 push 的 1.0 或 pan 的 1.10 重新起；同一张图连续两拍时，
+    切点会让画面在卡片里缩放/平移跳一下（最多 13%）。改成全局时间上的慢速
+    正弦后，卡片窗口位置固定、同一张图跨拍取景连续，切点只剩标题/字幕/配图切换。
+    """
+    ph = _card_phase(b.get("img") or "")
+    tau = math.tau
+    z = 1.065 + 0.025 * math.sin(tau * t_abs / 13.0 + ph)          # 1.04–1.09
+    ux = 0.28 * math.sin(tau * t_abs / 17.0 + ph * 1.7 + 0.9)
+    uy = 0.22 * math.sin(tau * t_abs / 11.0 + ph * 0.6 + 2.1)
+    vw, vh = bw / z, bh / z
+    cx = bw / 2.0 + ux * 0.5 * (bw - vw)
+    cy = bh / 2.0 + uy * 0.5 * (bh - vh)
+    x0 = min(max(0.0, cx - vw / 2.0), bw - vw)
+    y0 = min(max(0.0, cy - vh / 2.0), bh - vh)
+    return (int(round(x0)), int(round(y0)),
+            int(round(x0 + vw)), int(round(y0 + vh)))
+
+
 def beat_motion(b):
     """按 beat id 稳定地挑一种机位运动：推近 / 拉远 / 左右横移 / 上摇。
 
@@ -1556,25 +1592,31 @@ def motion_box(bw, bh, vw, vh, prog, mode):
             int(round(x0 + vw)), int(round(y0 + vh)))
 
 
-def image_card(frame, b, lt, prog=0.0, y=540, h=608, zoom_max=0.10, duration=None):
+def image_card(frame, b, lt, prog=0.0, y=540, h=608, zoom_max=0.10, duration=None,
+               t_abs=None):
     """整图按比例放进卡片，并且**卡片内部的画面自己在动**。
 
     contain 摆放（不裁、不拉变形、保留图上的说明文字）；外面这层底图是 1.22 倍，
     每帧从这里裁一个会推近/横移的视口，所以一张静态插画看起来像一段推轨镜头。
+    t_abs 给定时用全局时间的连续机位（image_card_box），切镜头不重置取景；
+    t_abs=None 保留旧的按 beat 机位（仅预览/兼容用）。
     """
     src = card_composite_big(b, y, h)
     bw, bh = src.size
-    mode = beat_motion(b)
-    if mode == "push":
-        z = 1.0 + 0.13 * prog
-    elif mode == "pull":
-        z = 1.13 - 0.13 * prog
-    elif mode == "pan_up":
-        z = 1.13
-    else:                       # pan_l / pan_r
-        z = 1.10
-    vw, vh = bw / z, (h * 1.22) / z
-    box = motion_box(bw, bh, vw, vh, prog, mode)
+    if t_abs is not None:
+        box = image_card_box(b, t_abs, bw, bh)
+    else:
+        mode = beat_motion(b)
+        if mode == "push":
+            z = 1.0 + 0.13 * prog
+        elif mode == "pull":
+            z = 1.13 - 0.13 * prog
+        elif mode == "pan_up":
+            z = 1.13
+        else:                       # pan_l / pan_r
+            z = 1.10
+        vw, vh = bw / z, (h * 1.22) / z
+        box = motion_box(bw, bh, vw, vh, prog, mode)
     frame.paste(src.crop(box).resize((W, h), Image.BILINEAR), (0, y))
     d = ImageDraw.Draw(frame)
     d.rectangle([0, y, W, y + 3], fill=accent(b))
@@ -1810,7 +1852,7 @@ def beat_frame(b, lt, t, vis_dur=None):
         cover_card(frame, b, lt)
     elif b["layout"] == "poster" and img:
         # y=500/h=760：原来的 540+800 会伸到 1340，正好贴住 1255 起的字幕区
-        poster_card(frame, b, lt, prog=prog, y=500, h=760)
+        poster_card(frame, b, lt, prog=prog, y=500, h=760, t_abs=t)
     elif bg_clip or win_clip:
         pass                      # 整屏底 / 满幅窗口已经在上面画过，不再放卡片
     elif has_clip:
@@ -1819,7 +1861,7 @@ def beat_frame(b, lt, t, vis_dur=None):
     elif b["layout"] in ("card", "hook", "full") and img:
         image_card(frame, b, lt, prog=prog, y=540 if b["layout"] != "full" else 470,
                    h=608 if b["layout"] != "full" else 760,
-                   duration=vis_dur)
+                   duration=vis_dur, t_abs=t)
     if b["layout"] == "text" and not (bg_clip or win_clip):
         # 只在底图偏亮时压暗；深色底图再加 scrim 只会让画面发灰
         mean = bg_mean(bg_img)
@@ -1836,16 +1878,13 @@ def beat_frame(b, lt, t, vis_dur=None):
         STAGE_DRAW[b["layout"]](frame, b, lt)
     elif b["layout"] == "diptych":
         draw_diptych(frame, b, lt)
-    # 每个镜头单独做一次线性推近 + 光扫：按 beat 计时，切镜头时重置
-    # （按场景计时会摊到 20–30 秒上，每帧只动 0.0001，看起来就是静止画面）
-    if not has_clip:
-        # 静帧/文字/数据卡的移动靠整帧线性推近；片段镜头自己就在动，不再裁边。
-        # 结构版式的推近要更轻：推太狠会把卡片边缘和最右一列数字挤出安全区。
-        amt = 0.05 if b["layout"] in ("text", "data") else 0.035
-        if b["layout"] in STAGE_LAYOUTS:
-            amt = 0.022
-        frame = slow_zoom(frame, prog, amt)
-    frame = light_sweep(frame, prog)
+    # 画面位置固定：不做按 beat 重置的整帧推近——每拍结尾推大 2–5%、
+    # 切到下一拍又弹回 1.0，观众会看到「每次切换都跳一下」。
+    # 卡片内插画的缓慢推拉由 image_card 按全局时间连续驱动（跨拍不重置取景）；
+    # 结构版式靠入场动画 + 光扫保持微动。这里只保留整段连续的光扫。
+    # 光扫也按全片时间连续走（8 秒一遍，首尾都在画面外），不在切镜头时从左边重扫，
+    # 避免每拍开头右缘亮带突然消失被读成「闪一下」。
+    frame = light_sweep(frame, (t % 8.0) / 8.0)
     draw_caption(frame, b, t)
     return frame
 
