@@ -150,6 +150,8 @@ work/<创建日>_<slug>/
 | PowerShell 日志满屏乱码 / 以为渲染坏了 | 读日志用 `Get-Content -Encoding UTF8`；看输出文件 mtime/进程，别凭乱码杀渲染 | environment.md「PowerShell 与 UTF-8 日志」；troubleshooting.md |
 | 音色差几 Hz / 不想再跑 5 分钟种子 | 先 `tempo_sweep.py --chunks N`；仍只剩几 Hz 用 `pitch_tune.py --chunks N --target ...`（保留共振峰，≤4%） | audio.md（v40 规则 106、v56 规则 138） |
 | 音高不稳 / 不想整段一段段抽 seed | 先 `tts_probe.py --chunks all --seeds ...` 用短样筛 2 个 seed，再 `regen_chunk2.py --post --stop-on-pass` | audio.md「v56 的短样预筛」；规则 137 |
+| 只改画面字段 TTS 却退出 4 / 音高调好后改 tempo 又被打回（v57） | 冻结锁只认口播文本；`clean_audio` 会覆盖 `pitch_tune`，所以先定 `TEMPO_MAP` 与章长，最后才 pitch_tune | audio.md「v57」；规则 139 |
+| 百分比条形图 15% 看起来像 90%（v57） | 行标签含 `%` 时 `bars.max` 固定 100，不取样本最大值 | visual.md「百分比条形图」；规则 140 |
 | 渲完才发现音色漂移 / 切点修完音色变了 | `check_all.py --phase pre_render` | gates.md（v40 规则 107） |
 | 显示不全 / 卡顿 / 冻结 / 断音 | `qa_video.py` | visual.md、troubleshooting.md |
 | 工作区找不到最新那条 | `organize_workspace.py` | workflow.md 工作目录规范 |

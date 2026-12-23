@@ -518,10 +518,10 @@ tempo_sweep 结论没用、约 18 分钟是目标设错。按 v51 流程，候�
 **落地（v52）**
 
 - 新增 `freeze_script.py`：`check_all --phase pre` 通过后写 `out/script_freeze.json`（按 chunk
-  存口播文本 sha1）。`tts_chunks.py` 启动时检查；**运行中还会比对 `script_data.py` 文件哈希**，
+  存口播文本 sha1）。`tts_chunks.py` 启动时检查；**运行中按每段口播文本快照比对**，
   一旦在 TTS 期间改 `text`，在下一段生成前退出 4，而不是用旧内存文本把这一段烧完。
-  只改 `img/big/sub/layout` 不影响锁。确认改稿时：删受影响 chunk 的 wav/raw → 重跑
-  `freeze_script.py` → 再配。
+  只改 `img/big/sub/layout` 不会打断 TTS（v57 修掉了原先“比对整份文件哈希”造成的误停）。
+  确认改稿时：删受影响 chunk 的 wav/raw → 重跑 `freeze_script.py` → 再配。
 - `tts_chunks.py`：内部 f0 预检先按 `clean_audio.speech_edges` 口径裁首尾静音再量；漂移
   FAIL 线从 30 改到 **40Hz**（25–40 只提示），比旧版更接近 clean 后的读数，但仍会有
   几 Hz 差异；最终以 `check_voice` / `check_voice_drift` 为准。`--stop-on-fail` 的帮助
@@ -621,3 +621,31 @@ chunk 0 整段重配，随后章长差 1.90 又触发一次放慢/重对齐。�
 `freeze_script.py` 前确认；锁稿后只改 `img/sub/big/layout`，不要改 `text`。把“短样预筛 +
 共振峰微调 + 锁稿”连起来，本片这类 2 个 chunk 的音色返工预计可从约 1 小时压到 15 分钟内
 （具体取决于 RTF：探针约为整段的 1/3 时长，微调为秒级）。→ 规则 137–138。
+
+## v57：改画面不该打断 TTS；TEMPO_MAP 先定，pitch_tune 最后
+
+**误停**：2026-12-23《AI 学会瞒人了》在 TTS 已经加载模型后，只为修 `bars.max` 改了
+`script_data.py` 的画面字段（未改一个字口播），`tts_chunks.py` 的整文件哈希守卫把它当成
+中途改稿，退出 4，模型加载时间白费。**根因是锁的粒度错了**：口播锁应该只认口播文本；
+`img/big/sub/layout/extras` 等画面字段在 TTS 期间随时可以改。v57 起运行中比较启动时
+各 chunk 的口播文本快照（`text_snapshot()` / `changed_chunks()`），只在口播变化时退出 4。
+启动前的 `freeze_script.py` 文本锁不变。
+
+**顺序**：本片 clean 后实测开场 21.2s、第三章 39.8s，章长比 1.88；设置
+`TEMPO_MAP={"chunk_0":0.88,"chunk_3":0.95}` 后变成 22.2s / 38.6s，比值 1.73。
+但这条修改发生在 `pitch_tune` 之后，重跑 `clean_audio.py` 把已调好的 `chunk_0` 覆盖回
+223.9Hz，只能重新 pitch。正确的最终顺序：
+
+```bash
+python clean_audio.py
+python check_voice.py                    # 先看各段时长/语速，定 TEMPO_MAP 的候选
+python check_voice_joint.py && python check_voice_drift.py --chunks
+python align_asr2.py && python build_audio_cont.py && python check_flow.py   # 看实际章长比
+# 若章长比 >1.6：先改 project_config.TEMPO_MAP → 重跑 clean_audio + 三关
+python pitch_tune.py --chunks N --target ...   # 最后才做，且只在 ±4% 内
+python check_voice.py && python check_voice_joint.py && python check_voice_drift.py --chunks
+python align_asr2.py && python build_audio_cont.py
+```
+
+pitch_tune 只改 clean 后的 `chunk_*.wav`，不改 raw；所以**任何一次重跑 clean_audio 都会
+冲掉它**。不要先把音高调到门内，再去改 tempo。→ 规则 139。

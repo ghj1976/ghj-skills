@@ -140,6 +140,9 @@
 | 声音“闷、拖”、像换了个人 | atempo <0.80，或 0.78 再补 0.91 叠加 | 每段只做一次 atempo 且 ≥0.80；超了就重生成更慢的段 |
 | 用户说某段“突然变尖/发闷”，但音色三关 PASS（v56） | 用普通升降调修 f0，共振峰跟着一起移动（chunk 4 升 5.4% 时频谱质心 2997→3105Hz，人耳听成尖）；或某段 atempo 出了窄带 | 撤掉普通变调；几 Hz 残差改用 `pitch_tune.py`（`formant=preserved`，±4% 内，质心只到 3000Hz）；超限换 seed；改完复听并重跑三关 |
 | 为音高整段抽 seed，一轮又一轮（v56） | VoxCPM2 没有目标 f0 参数，seed→f0 非单调；直接生成 35 秒整段再量太贵 | 锁稿后先 `tts_probe.py` 用开头 10 秒短样筛 seed，只把 2 个送整段；整段后小残差用 `pitch_tune.py`，不要重配（audio.md v56，规则 137–138） |
+| 只改了画面字段（`big` / `bars.max`），TTS 却退出 4（v57） | 旧运行守卫拿整份 `script_data.py` 文件哈希当口播锁 | v57 已改为每段口播文本快照（`tts_chunks.py` 的 `text_snapshot()` / `changed_chunks()`）；只改画面字段不再打断 TTS |
+| pitch_tune 调好后改了 `TEMPO_MAP` 或重跑 `clean_audio`，音高又飘（v57） | `clean_audio` 从 raw 重做 atempo，覆盖 clean 后的 pitch 结果 | 先把 `TEMPO_MAP` 和章长定稿，重跑 clean，最后才跑 `pitch_tune`；任何一次重跑 clean 后都要重做 pitch（audio.md v57，规则 139） |
+| 百分比条形图 15% 看起来像 90% 多（v57） | `bars.max` 用了样本最大值 16，不是百分比刻度 100 | 标签含 `%` 时把 `max` 固定为 100；先只看条长读结论，再看标签（visual.md「百分比条形图」，规则 140） |
 | 切点落进句中（数字句） | 中文数字被 Whisper 转成 6007/5589，字符匹配跳过 | `fix_boundaries.py`（静音判据）；别按字数估 |
 | `clean_audio` 后还是“每节卡一下” | 没有 `*_raw.wav`，atempo 叠在已处理音频上 | 先 `regen_chunk2.py` / `tts_chunks.py` 出 raw（脚本现在会 WARN） |
 | **「开头不够吸引人，容易划走」**（配音、画面、结构门禁全 PASS） | 开场没做钩子清点：先进的东西没立住，原文的梗被当场否掉 | 阶段 0.8：抄 `hooks` → 6 拍定式（先进→更牛→冲突→土办法→让梗响→转折）→ `check_hooks.py`；只重配 `chunk_0` |

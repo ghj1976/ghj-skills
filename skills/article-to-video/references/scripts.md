@@ -30,8 +30,9 @@
   CPU 进程会把 RTF 从 1.2x 拖到 7–11x；有高占用或占卡就退出 2。它不能放进 Windows Python 的
   `check_all`，开 TTS 前手动跑；先清场，再 `tts_chunks.py --probe`。
 - `freeze_script.py` — **v52 TTS 文本冻结锁（不是门禁）**：`check_all --phase pre` 通过后运行，
-  写 `out/script_freeze.json`；`tts_chunks.py` 启动时和运行中都会核对，口播改稿就退出 4。
-  只改画面字段不影响锁；确认改 `text` 后删受影响 wav/raw，重跑本脚本再配。
+  写 `out/script_freeze.json`；`tts_chunks.py` 启动时按 sha1、运行中按每段口播文本快照核对，
+  口播改稿就退出 4。只改画面字段不会触发（v57 修掉整文件哈希误停）；确认改 `text` 后删
+  受影响 wav/raw，重跑本脚本再配。
 - `legacy/regen_chunk.py` — 旧版单段重生成，**新项目别用**（用 `regen_chunk2.py --post --target auto`）。
   留在 `scripts/legacy/` 是让老项目还能找到它；`cp scripts/*.py` 不会拷它。
 - `voice_plan.py` — **v39 候选全局选择（不是门禁）**：读 `audio/cand/`（按 manifest 的文本 sha1 过滤旧候选）、
@@ -61,8 +62,9 @@
 
 - `scripts/freeze_script.py` — **TTS 文本冻结锁（v52，新增）**：`check_all --phase pre` 通过后
   写 `out/script_freeze.json`（每段口播文本 sha1）；`tts_chunks.py` 启动时检查，运行中还会
-  比对 `script_data.py` 文件哈希，在下一段生成前拦住中途改稿。`--check` 只校验不写；
-  只改 `img/big/sub/layout` 不触发。确认改 `text` 后，删受影响 wav/raw → 重跑本脚本。
+  按每段口播文本快照比对，在下一段生成前拦住中途改稿（v57；不再比对整份
+  `script_data.py` 文件哈希）。`--check` 只校验不写；只改 `img/big/sub/layout` 不触发。
+  确认改 `text` 后，删受影响 wav/raw → 重跑本脚本。
 - `scripts/tts_chunks.py` — VoxCPM2 长段配音（默认 q1 音色，自动套用 `voice.json` 的 atempo）。
   **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；

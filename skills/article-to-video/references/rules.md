@@ -654,8 +654,9 @@
     `check_pauses --no-audio`（04_01 两个分句都以“每一辆都在”开头）和“喇叭有时一响”的
     事实限定，到 TTS 中途才发现；已生成的 chunk_4 白烧，chunk_1 那次启动的模型加载也白等，
     重载又等了数分钟。`freeze_script.py` 把每段口播文本 sha1 写进 `out/script_freeze.json`；
-    `tts_chunks.py` 启动时和不一致就退出 4，运行中还会比对 `script_data.py` 文件哈希，
-    在下一段生成前拦住中途改稿。只改 `img/big/sub/layout` 不受影响；确认改 `text` 后要
+    `tts_chunks.py` 启动时和不一致就退出 4，运行中按**每段口播文本快照**比对，在下一段
+    生成前拦住中途改稿（v57：不再用整份 `script_data.py` 文件哈希，只改 `img/big/sub/layout`
+    等画面字段不会打断正在跑的 TTS）。确认改 `text` 后要
     删掉受影响 wav/raw、重跑 `freeze_script.py` 再配。**“有时/至少/最多/超过”这类限定词
     必须在锁前定稿，不能到配音后再补。**
 
@@ -712,5 +713,20 @@
     超过 ±4% 直接拒绝，回去换 seed 或扫 atempo。改完仍要三关 PASS、复听，并重跑
     `align_asr2 → build_audio_cont`；不要把它当变声工具或用来掩盖 >4% 的偏差。
     它改的是 clean 后的 `audio/chunk_*.wav`，重跑 `clean_audio` 会覆盖结果。
+
+139. **先定 TEMPO_MAP 和章长，再做 pitch_tune；pitch_tune 必须是最后一步（v57）。**
+    2026-12-23《AI 学会瞒人了》实测：开场 21.2s、第三章 39.8s，章长比 1.88，超过 1.8；
+    给 `chunk_0/chunk_3` 设 `TEMPO_MAP=0.88/0.95` 后变成 22.2s / 38.6s，比值回到 1.73。
+    但此前已经对 `chunk_0` 做过 pitch_tune，重跑 `clean_audio.py` 会按 raw 重做 atempo，
+    覆盖掉 clean 后的微调结果，只能再调一次。正确顺序：**clean → 看实际段长/章长
+    （必要时 `align_asr2 → build_audio_cont → check_flow`）→ 章长比不达标先定 TEMPO_MAP →
+    重跑 clean → 三关 → 最后才 pitch_tune → 再跑三关**。任何一次重跑 `clean_audio.py`，
+    都要重新执行 pitch_tune；pitch_tune 不改时长，不要把章长问题和音色问题混在一起返工。
+
+140. **百分比条形图的 `bars.max` 写 100，不要写样本最大值（v57）。**
+    本片 861 条模拟攻击的 15% / 2% / 0 条，若 `max=16`，15% 的条会被画成约 94% 长，
+    观众第一眼读到的是“几乎全被拦住了”。`bars.rows[].text` 是百分比（含 `%`）时，
+    `max` 必须定为 100；只有绝对数量（条 / 人 / 次）才用样本上限做刻度。
+    画图前先问一句：**观众看条长不看标签，会不会读出相反的结论？** 见 visual.md「百分比条形图」。
 
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

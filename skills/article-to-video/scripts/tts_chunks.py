@@ -18,12 +18,13 @@ v39 速度预检：`python tts_chunks.py --probe` 生成一段约 10 秒的测�
 别带着慢生成跑完整片或一整个种子网格。正式生成每段也会打印 rtf，
 超过阈值会在写完当前段后停下。`--max-rtf 0` 关闭。
 
-v52：启动时检查 out/script_freeze.json，运行中比对 script_data.py 哈希，口播改稿就退出 4；
+v52：启动时检查 out/script_freeze.json，运行中比对每段口播文本快照，口播改稿就退出 4；
+v57：运行中不再比对整份 script_data.py 文件哈希——只改 img/big/sub/layout 等画面字段
+不应打断正在跑的 TTS；只比较各 chunk 的口播文本。
 内部 f0 预检先裁首尾静音，漂移红线 40Hz，但它只是预筛，最终以 clean 后三关为准。
 ≤5 段一次跑完，不要用 --stop-on-fail；模型重载比省下的生成更贵。
 """
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -156,8 +157,15 @@ def chunk_text(gi):
     return " ".join(parts)
 
 
-def _script_sha():
-    return hashlib.sha1((BASE / "script_data.py").read_bytes()).hexdigest()
+def text_snapshot():
+    """当前各 chunk 的口播文本；用来判断 TTS 运行期间有没有改稿（v57）。"""
+    return [chunk_text(gi) for gi in range(len(GROUPS))]
+
+
+def changed_chunks(snapshot):
+    """返回口播文本与启动时快照不同的 chunk 编号（画面字段改动不算）。"""
+    return [gi for gi in range(len(GROUPS))
+            if chunk_text(gi) != snapshot[gi]]
 
 
 def apply_tempo(path):
@@ -194,7 +202,7 @@ def main():
     ap.add_argument("--ignore-freeze", action="store_true",
                     help="忽略 out/script_freeze.json（v52；默认文本变化就拒绝加载模型）")
     a = ap.parse_args()
-    script_sha = _script_sha()
+    texts_at_start = text_snapshot()
     try:
         from freeze_script import mismatches
         bad = mismatches()
@@ -263,9 +271,11 @@ def main():
         if out.exists():
             print("跳过", gi, flush=True)
             continue
-        if not a.ignore_freeze and _script_sha() != script_sha:
-            print("  << STOP：script_data.py 在 TTS 运行期间被改过。"
-                  "正在生成的文本已不是当前文件里的文本，继续跑会产出错稿；"
+        changed = [] if a.ignore_freeze else changed_chunks(texts_at_start)
+        if changed:
+            print("  << STOP：口播在 TTS 运行期间被改过（chunk "
+                  + "、".join(str(x) for x in changed) + "）。"
+                  "本次启动时读到的文本已经不是当前文件里的文本，继续跑会产出错稿；"
                   "先退出、改完并删掉受影响 chunk，再重跑 freeze_script.py。", flush=True)
             return 4
         text = chunk_text(gi)
