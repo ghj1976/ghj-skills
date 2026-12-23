@@ -7,9 +7,9 @@
 
 **重拷脚本时排除 `project_config.py`**：项目里那份带着本片的 `GROUPS` / `TEMPO_MAP` / `VOICE`，
 被模板覆盖后 `check_voice` 的 cps 会翻倍、`check_voice_joint` 的 atempo 全变 1.000，而且**不报错**。
-升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / render / tts_chunks` 这些。
+升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些。
 
-## 先看这几个（v38 新增，v39 加 voice_plan，v40 加 tempo_sweep / pre_render）
+## 先看这几个（v38 新增，v39 加 voice_plan，v40 加 tempo_sweep / pre_render，v56 加 tts_probe / pitch_tune）
 
 - `check_all.py` — **门禁总入口**：`--phase pre|tts|audio|visual|pre_render|final|all`，一条命令跑完该阶段的全部门禁；
   `pre_render` 在切点定稿后、渲染前把 pre+tts+audio+visual 一起重跑（含依赖时间轴章边界的音色漂移），
@@ -44,6 +44,16 @@
   与前后段差、段内 10s 极差、cps，并标出能同时过门的取值。适合“差几 Hz、不想重配”的场合；
   选定后改 `project_config.TEMPO_MAP`，再 `clean_audio.py` + 三个音色门禁。atempo 不改真实音高，
   只是让裁首尾/窗口覆盖到的文字变了，所以门禁读数会动；它不替代听感检查。
+- `tts_probe.py` — **v56 短样音色预筛（不是门禁）**：锁稿后、整段候选前，用每段开头约 60 字
+  （约 10 秒）生成多个 seed 的探针，量处理后 f0/漂移，推荐每段 2 个 seed，并把整段生成命令
+  拼好打印；结果写 `out/voice_probe.json`，探针和 manifest 落在 `audio/probe/`。同一模型进程
+  只加载一次，候选按文本 sha1 缓存。它只是把明显偏高/偏低的 seed 提前淘汰，整段后仍要
+  clean + 三关；探针不替代门禁。
+- `pitch_tune.py` — **v56 保留共振峰的音高微调（不是门禁）**：在 `clean_audio` 之后、三关之前，
+  对 f0 只差几 Hz 的产物用 `rubberband formant=preserved` 做 ±4% 内微调，不改时长、不重配；
+  自动迭代到目标附近，并检查 MFCC 余弦 / 频谱质心 / 时长护栏。超过 ±4% 直接拒绝，应回去
+  换 seed 或扫 atempo。改完仍要三关 PASS、复听，并重跑 `align_asr2 → build_audio_cont`。
+  备份写 `audio/_pitch_backup/`；重跑 `clean_audio` 会覆盖，需再跑一次本工具。
 
 ## 脚本
 

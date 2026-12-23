@@ -32,7 +32,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
 | **1.5 冻稿** | `mock_timeline.py` → `check_all --phase pre` 全过 → `freeze_script.py` 上文本锁 | [audio.md](references/audio.md) | 锁文件 + 之后改 text 会被 `tts_chunks` 拒绝 |
-| 2 配音 | 2–7 个长段（清单片一场景一段）；先 `tts_preflight.sh` + `--probe`，逐段定 cps；≤5 段一次跑完，失败段先 `tempo_sweep.py`，别急着换种子 | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
+| 2 配音 | 2–7 个长段（清单片一场景一段）；先 `tts_preflight.sh` + `--probe`，逐段定 cps；整段前可先 `tts_probe.py` 用 10 秒短样筛 seed；≤5 段一次跑完，失败段先 `tempo_sweep.py`，±4% 内的 f0 残差用 `pitch_tune.py`，别急着整段换种子 | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
 | 3 音频 | 连续 `narration.wav`、垫乐/音效/混音 | [audio.md](references/audio.md) | `check_audio.py` |
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
@@ -59,6 +59,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 13. **先冻结文案，再选种**：首轮配音后先用实际时长对齐验章长/切点，再一次一批 `regen_chunk2.py --post --stop-on-pass`；章长预算目标 ≤1.6（留 15% 余量），短过渡拍不用逗号（规则 128）。
 14. **TTS 前先把门禁跑满并上锁**：`mock_timeline.py` → `check_all --phase pre` → `freeze_script.py`；≤5 段一次跑完（`--stop-on-fail` 只给 ≥6 段）；章级音色只量说话段，末拍不得带 `TAIL`（规则 132–135，v52）。
 15. **整帧位置固定，不按拍重置推近（v53）**：每拍 2–5% 整帧推近再弹回，会让每次切镜“跳一下”，同一张图连拍最明显；卡片窗口固定，卡片内配图的慢速机位按全局时间连续，光扫按 8 秒全片周期（规则 136）。
+16. **音高无法在生成前写死，但可以提前筛、残差小修**：整段重配前先 `tts_probe.py` 用每段开头约 10 秒短样筛 seed；整段后只差几 Hz 的残差用 `pitch_tune.py` 做保留共振峰的 ±4% 微调，不要为它重配整段，也不要用普通变调硬拉（规则 137–138，v56）。
 
 ## 开工
 
@@ -86,6 +87,8 @@ TTS 中途才炸；v52 的 Waymo 片就是这样白烧了一段。）
 
 TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU 任务），再 `tts_chunks.py --probe`；
 5 场以上的清单片在 `project_config.GROUPS` 里写成一场景一段（规则 111–112）。
+整段生成前可先跑 `python tts_probe.py --chunks all --seeds 20,21,22,23`：每段只生成约 10 秒，
+挑 2 个 seed 再整段；整段后若只差几 Hz，用 `pitch_tune.py`（保留共振峰，≤4%），不要整段重配。
 
 ## 门禁：一条命令
 
@@ -107,6 +110,7 @@ python check_all.py --all           # 交付前全跑，含 qa_video
 work/<创建日>_<slug>/
   script_data.py      # 分镜 + STRUCTURE（结构卡）+ OVERRIDE
   audio/chunk_N.wav   # 长段配音（*_raw.wav 是 atempo 前）
+  audio/probe/        # tts_probe.py 的 10 秒短样与 manifest（不是成片素材）
   assets/             # 图片与裁切衍生图
   clips/<beat_id>/    # 动态片段帧序列
   out/                # timeline.json / narration.wav / 成片 / 字幕 / 结构卡.md / 发布文案.md
@@ -144,7 +148,8 @@ work/<创建日>_<slug>/
 | 候选跑了快一小时 / 目标设成 247 去迁就偏高段 / tempo_sweep 结论没用 / 改图后切点被重置（v51） | 先 `tempo_sweep` 定 TEMPO_MAP → 目标贴参考音/全片中位 → 一批 `--stop-on-pass` → 每批立刻 `check_voice`；只改图用 `patch_timeline.py`，别重建时间轴 | audio.md「候选目标不要凑相邻链」；规则 130–131 |
 | 5 段停停跑跑 / TTS 中途改词 / 章级音色读数跳 7–20Hz / 结尾卡空白被量成 338Hz（v52） | 先 `mock_timeline` + `check_all --phase pre` + `freeze_script.py`；≤5 段一次跑完；章级先裁首尾静音、末拍收在 ASR 结束；RTF 7–8x 当本机基线 | audio.md「v52 的停跑账」；规则 132–135 |
 | PowerShell 日志满屏乱码 / 以为渲染坏了 | 读日志用 `Get-Content -Encoding UTF8`；看输出文件 mtime/进程，别凭乱码杀渲染 | environment.md「PowerShell 与 UTF-8 日志」；troubleshooting.md |
-| 音色差几 Hz / 不想再跑 5 分钟种子 | `tempo_sweep.py --chunks N`（先扫 atempo） | audio.md（v40 规则 106） |
+| 音色差几 Hz / 不想再跑 5 分钟种子 | 先 `tempo_sweep.py --chunks N`；仍只剩几 Hz 用 `pitch_tune.py --chunks N --target ...`（保留共振峰，≤4%） | audio.md（v40 规则 106、v56 规则 138） |
+| 音高不稳 / 不想整段一段段抽 seed | 先 `tts_probe.py --chunks all --seeds ...` 用短样筛 2 个 seed，再 `regen_chunk2.py --post --stop-on-pass` | audio.md「v56 的短样预筛」；规则 137 |
 | 渲完才发现音色漂移 / 切点修完音色变了 | `check_all.py --phase pre_render` | gates.md（v40 规则 107） |
 | 显示不全 / 卡顿 / 冻结 / 断音 | `qa_video.py` | visual.md、troubleshooting.md |
 | 工作区找不到最新那条 | `organize_workspace.py` | workflow.md 工作目录规范 |

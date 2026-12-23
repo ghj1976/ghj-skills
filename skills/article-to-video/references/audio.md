@@ -189,7 +189,8 @@ python -m venv --system-site-packages .venv-tts
    同一 prompt cache、`torch.manual_seed(20)`、`cfg_value=2.0`、`inference_timesteps=10`。
 3. 不要给每段加风格前缀，除非确有必要；风格提示会改变音高。整体偏快就统一做 `atempo`（`voice.json` 的 `atempo` 会自动应用，原始段存 `*_raw.wav`）。
 4. 每段测量：基频中位数（librosa.pyin，60–350Hz）+ 字/秒 + 与参考的 LTAS 相关。**重点是段间稳定、与参考同音区**，不要硬套 85–115Hz（女声的 q1 在 225–251Hz 才是对的）；语速 4.5–6.5 字/秒。
-5. 跑 `check_voice.py`，PASS 再往下走；不合格先换参考片段/重生成该段，不要用变调硬拉。
+5. 跑 `check_voice.py`，PASS 再往下走；不合格先换参考片段/重生成该段。不要用普通变调硬拉；
+   v56 的 `pitch_tune.py` 只允许对 ±4% 以内的残差做保留共振峰微调（见文末）。
 6. 长段保留，后面绝不再切。
 
 命令：`scripts/tts_chunks.py`，分别跑 `--part 0 --of 2` 和 `--part 1 --of 2`。生成完先挑种子、再清理、再验音色：
@@ -198,6 +199,7 @@ python -m venv --system-site-packages .venv-tts
 bash scripts/tts_preflight.sh --strict        # v41：先看 CPU 有没有旧 python/ffmpeg，GPU 有没有占卡
 python tts_chunks.py --probe                 # v39 速度预检；RTF >5（v50 起）先处理环境
 python tts_chunks.py                         # 生成 2–7 段长配音（可 --part/--of 分段跑）
+python tts_probe.py --chunks all --seeds 20,21,22,23   # v56：整段前先跑 10 秒短样，挑 2 个 seed
 python regen_chunk2.py --seeds 20,21,22,23   # 每段 4 次；候选落 audio/cand/ + manifest
 python voice_plan.py                         # 有候选时按全片 f0/接缝约束选一组；--apply 写回 raw
 python clean_audio.py                        # 按 TEMPO_MAP 逐段 atempo（一次到位）+ 去瞬态 + 压停顿
@@ -205,6 +207,9 @@ python check_voice.py --baseline ../../work/<上一版>/audio   # 与上一版�
 python check_voice_joint.py                     # 相邻段 f0 差 / 交界音色余弦 / atempo 窄带（v27）
 python check_voice_drift.py                     # 逐章 f0 + 每段 10s 曲线（v34）；**三个都 PASS 才渲整片**
 ```
+
+若整段后只差几 Hz，不要立刻再抽 seed：先在 `clean_audio.py` 之后、三关之前用
+`python pitch_tune.py --chunks N --target 235`（保留共振峰，≤4%），再跑三关；细节见文末 v56。
 
 `check_voice.py` 的门禁是**整段 f0 落在参考音 ±8%、段间极差 ≤18Hz、MFCC ≥0.985、段内 10s 极差 ≤40Hz**；
 v43 起还要**段间语速一致**——每段 cps 相对全片中位偏离 >12% WARN / >18% FAIL。
@@ -551,3 +556,68 @@ python check_voice_drift.py
 stop-on-fail 少 2–3 次模型加载（约 4–6 分钟）、章级量说话段少 chunk_4 的两轮候选和
 反复对齐（约 15–20 分钟）。首轮 5 段 20 分钟与候选一轮 6 分钟仍是本机 RTF 下的硬成本，
 总计有望从 1h45 压到约 1h10。→ 规则 132–135。
+
+## v56：音高不能生成前写死——短样预筛 + 保留共振峰微调
+
+**触发**：用户反馈两件事——「你手机里的阿波罗8号照片」这句不成立；「1 分 36 秒之后的声音
+突然变阴沉，2 分 10 秒之后又突然尖了，全片声音要一致」。本轮为了把五段 f0 收进同一音区，
+对 chunk 2/3/4 做了普通 `rubberband` 升降调（+4.35% / -3.68% / +5.41%）；三关数字过了，
+但用户听出了音色变化，随后整段重配 3 个 chunk、又烧掉约 1 小时。用户接着问：
+「配音这里不能提前控制么？只能事后检查，再重配？太耗时了，也耗资源。」
+
+**先把边界说清楚**：VoxCPM2 这条链路生成前能调的只有参考音、seed、文本、CFG/步数，
+**没有目标 f0 参数**；seed 与 f0 又不单调、还随文本变。本片同一段 chunk_3，seed 29 / 28 /
+30 / 31 的成品 f0 分别是 **253.5 / 243.1 / 260.2 / 235.2Hz**（同一文本、同一参考、同一 atempo）。
+因此“生成前写死 235Hz”做不到。能提前做的是把抽签范围从 4 个 seed 缩到 2 个，把“几 Hz
+残差”从重配降级为秒级微调。
+
+### 1. 整段前：`tts_probe.py` 筛 seed（不是门禁）
+
+在 `freeze_script.py` 之后、整段候选之前跑。它取每段**开头**（章节切点，也是听众最容易
+听出换人的位置）约 60 字生成约 10 秒，按与 `tts_chunks` 相同的参考音、CFG、步数和
+`project_config.TEMPO/TEMPO_MAP` 做后处理，量 f0 与段内漂移；同一模型进程内一次筛多个 seed。
+建议每段只把**最接近目标 f0 的 2 个 seed**送进整段生成：
+
+```bash
+python freeze_script.py --check
+python tts_probe.py --chunks all --seeds 20,21,22,23 --pick 2
+# 按输出的命令逐组整段生成，例如：
+python regen_chunk2.py --chunks 1,3 --seeds 29,31 --post --target 238 --stop-on-pass
+```
+
+边界：① 探针只有开头约 10 秒，全文的平均 f0 可能再偏几 Hz，**整段后仍要 clean + 三关**；
+② 它是预筛，不改 seed 与整段结果的随机关联，只是把明显偏高/偏低的 seed 提前淘汰；
+③ 探针按完整 chunk 文本 sha1 缓存；改稿后旧探针自动作废，所以必须在锁稿后跑；
+④ 不靠降 `inference_timesteps` 造“便宜探针”，默认与整段同一步数，只省文本长度。
+
+### 2. 整段后：`pitch_tune.py` 修 ±4% 内的残差（不是门禁）
+
+如果三关只剩几 Hz（例如 228.5 vs 235），**不要再整段抽 seed**。在 `clean_audio.py` 之后、
+三关之前：
+
+```bash
+python check_voice.py                         # 先看差距
+python pitch_tune.py --chunks 4 --target 232 --dry-run   # 先看要偏移多少
+python pitch_tune.py --chunks 4 --target 232              # 保留共振峰，只改 f0
+python check_voice.py && python check_voice_joint.py && python check_voice_drift.py --chunks
+python align_asr2.py && python build_audio_cont.py
+```
+
+它用 `rubberband=pitch=...:tempo=1.0:formant=preserved:pitchq=quality` 只改基频、保留共振峰，
+保持时长；自动迭代到目标附近。硬边界：只接受 **±4%** 以内；改完 MFCC 余弦 ≥0.99、
+频谱质心变化 ≤60Hz、时长变化 ≤0.15s，否则撤销；最终仍要三关 PASS 和复听。
+它只改 `audio/chunk_*.wav`（clean 后成品），不改 raw；重跑 `clean_audio.py` 会覆盖这个结果，
+所以要重跑 clean 时需重跑 pitch_tune。**不要**用它掩盖 >4% 的偏差或把它当成“变声”工具。
+
+**为什么必须保留共振峰（本片实测）**：chunk 4 的同一段自然声线，用普通变调升 5.4%：
+频谱质心 2997 → **3105Hz**（人耳会听成“尖”）；用 `formant=preserved` 升到相近 f0，
+频谱质心 2997 → **3000Hz**，MFCC 余弦 0.999 以上。上一轮的发尖/发闷根因就是共振峰跟着
+音高一起移动，不是“门禁数字没到”。
+
+### 3. 最便宜的节省仍在文本侧
+
+本轮最大的返工不是选 seed，而是**开场在 TTS 后又改**：`你手机里的…` 改成公开照片后，
+chunk 0 整段重配，随后章长差 1.90 又触发一次放慢/重对齐。钩子、条数、报号、限定词要在
+`freeze_script.py` 前确认；锁稿后只改 `img/sub/big/layout`，不要改 `text`。把“短样预筛 +
+共振峰微调 + 锁稿”连起来，本片这类 2 个 chunk 的音色返工预计可从约 1 小时压到 15 分钟内
+（具体取决于 RTF：探针约为整段的 1/3 时长，微调为秒级）。→ 规则 137–138。
