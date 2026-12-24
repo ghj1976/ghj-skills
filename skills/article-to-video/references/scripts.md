@@ -65,7 +65,7 @@
   按每段口播文本快照比对，在下一段生成前拦住中途改稿（v57；不再比对整份
   `script_data.py` 文件哈希）。`--check` 只校验不写；只改 `img/big/sub/layout` 不触发。
   确认改 `text` 后，删受影响 wav/raw → 重跑本脚本。
-- `scripts/tts_chunks.py` — VoxCPM2 长段配音（默认 q1 音色，自动套用 `voice.json` 的 atempo）。
+- `scripts/tts_chunks.py` — 长段配音；默认 Qwen3-TTS 1.7B CustomVoice（`TTS_BACKEND="qwen"`、默认 Vivian、`SPEAKER_MAP`/`INSTRUCT` 可按章切换），`TTS_BACKEND="voxcpm"` 回旧 VoxCPM2/q1 链路；自动按 `voice.json`/`TEMPO_MAP` 调速，Qwen 尾部补 0.5s 静音。
   **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；
   FAIL 时给出带 `--post --target <上一段 f0>` 的 regen 命令。
@@ -94,7 +94,7 @@
   立即选它写 `chunk_<i>_raw.wav` 并停本段后续 seed；不再把整批跑完。
 - `scripts/regen_chunk.py` — 老版单段重生成（保留兼容，参数写死目标 243Hz）。
 - `scripts/make_voice_ref.py` — 从视频/音频抽音色：词级时间戳 → 切片 → 去伴奏 → `voices/<name>/`。
-- `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；门禁参考音 ±8%、段间 ≤18Hz；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。
+- `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；Vox 门禁 ±8%/段间 ≤18Hz，Qwen 预置音色 ±16%/≤35Hz；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。
   **v34 起判据用整段 f0**（10 秒窗逐段取中位再取中位），前 20 秒只打出来做对照；段内极差 >40Hz 判
   「段内漂移」FAIL、>25Hz WARN；`--f0-window N` 可回旧口径对照。
 - `scripts/check_voice_joint.py` — **相邻段音色一致性门禁（v27）**：逐段量处理后的 f0/cps/atempo，
@@ -237,7 +237,7 @@
 - `scripts/qa_video.py` — CFR/解码/帧差/响度检查。
 - `scripts/check_audio.py` — 声音门禁：开头瞬态/爆音/长停顿/切点对齐/响度。
 - `scripts/contact_sheet.py` — 按镜头抽帧拼成 `配图对照.png`，人工核对配图。
-- `scripts/project_config.py` — 共享 `EXCLUDE`，可选 `TEMPO` / `TEMPO_MAP`（逐段 atempo）/ `VOICE`。
+- `scripts/project_config.py` — 共享 `EXCLUDE`，可选 `TEMPO` / `TEMPO_MAP`（逐段 atempo）/ `VOICE`；配音还有 `TTS_BACKEND`、`SPEAKER`、`SPEAKER_MAP`、`INSTRUCT`、`INSTRUCT_MAP`、`SEED_MAP`、`QWEN_MODEL`。
 - `scripts/ffmpeg_path.py` — 自动定位 ffmpeg/ffprobe（避开 WSL 下 `%USERNAME%` 乱码）。
 
 环境变量：`FFMPEG`、`FFPROBE`、`FONT_BOLD`、`FONT_MED`、`ASSET_DIR`（或 `render.py --assets <dir>`；WSL 不会自动透传任意环境变量，除非写进 `WSLENV`）、`VOICE`、`TEMPO`、`PROMPT_WAV`、`REFERENCE_WAV`、`PROMPT_TEXT`、`VOX_MODEL`、`VOX_STEPS`、`VOX_SEED`、`VOX_CFG`、`VIDEO_BRAND`、`VIDEO_TITLE`、`VIDEO_SUBTITLE`、`VIDEO_KICKER`、`VIDEO_CREDIT`、`VIDEO_END_*`、`VIDEO_SOURCE`、`VIDEO_TITLE_GHOST`、`VIDEO_DATA_SOURCE`、`VIDEO_OUT`、`SOURCE_VIDEO`（参考视频路径，优先于 `script_data.VIDEO_SRC`）。

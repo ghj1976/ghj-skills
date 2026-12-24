@@ -30,6 +30,7 @@
 退出码：PASS 0 / FAIL 1
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -39,6 +40,14 @@ from skill_common import (f0_first, f0_windows, load_script, load_timeline,
                           load_wav, report)
 
 BASE = Path(__file__).resolve().parent
+try:
+    import project_config as _pc
+except ImportError:
+    _pc = None
+_BACKEND = (os.environ.get("TTS_BACKEND")
+            or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
+            or "qwen").lower()
+_QWEN = _BACKEND == "qwen"
 sys.path.insert(0, str(BASE))
 script_data = load_script(BASE)
 
@@ -78,12 +87,16 @@ def main():
                     help="尾窗不足多少秒就丢掉，不参与曲线/极差（默认 2.0；v38 前是 0.5）")
     ap.add_argument("--no-trim-edges", action="store_true",
                     help="不裁章段首尾静音（旧口径；会把章间空白/结尾卡空白算进 f0）")
-    ap.add_argument("--max-chapter", type=float, default=18.0, help="章间极差上限（FAIL）")
+    ap.add_argument("--max-chapter", type=float,
+                    default=35.0 if _QWEN else 18.0,
+                    help="章间极差上限（FAIL）；Qwen 预置音色默认 35")
     ap.add_argument("--warn-chapter", type=float, default=10.0, help="章间极差提醒线（WARN）")
     # 门槛为什么不是 20/30：口播里的**章尾降调**本身就能让 10 秒窗的极差到 25–30Hz
     # （本片 chunk_1 28.1、chunk_2 29.0，都是句末降调，不是漂移）；>40Hz 才是真漂移
     # （本片 chunk_3 45.8，收尾章从 238 一路升到 284）。
-    ap.add_argument("--max-drift", type=float, default=40.0, help="单段内极差上限（FAIL）")
+    ap.add_argument("--max-drift", type=float,
+                    default=45.0 if _QWEN else 40.0,
+                    help="单段内极差上限（FAIL）；Qwen 预置音色默认 45")
     ap.add_argument("--warn-drift", type=float, default=25.0, help="单段内极差提醒线（WARN）")
     a = ap.parse_args()
 
@@ -159,11 +172,13 @@ def main():
         print(f"{r['name']:<16}{ck:>6}{r['dur']:6.1f}s{r['f0']:>9.1f}{r['f20']:>9.1f}"
               f"{r['drift']:>8.1f}Hz   {curve}")
 
-        if abs(r["f0"] - film) > 15.0:
+        fail_dev = 20.0 if _QWEN else 15.0
+        warn_dev = 12.0 if _QWEN else 10.0
+        if abs(r["f0"] - film) > fail_dev:
             fails.append(f"{r['name']}：整段 f0={r['f0']:.1f}Hz，比全片中位 {film:.1f} 高/低 "
-                         f"{r['f0'] - film:+.1f}Hz（>15）——这一章听着是另一个人")
-        elif abs(r["f0"] - film) > 10.0:
-            warns.append(f"{r['name']}：整段 f0={r['f0']:.1f}Hz，偏离全片中位 {r['f0'] - film:+.1f}Hz（>10）")
+                         f"{r['f0'] - film:+.1f}Hz（>{fail_dev:.0f}）——这一章听着是另一个人")
+        elif abs(r["f0"] - film) > warn_dev:
+            warns.append(f"{r['name']}：整段 f0={r['f0']:.1f}Hz，偏离全片中位 {r['f0'] - film:+.1f}Hz（>{warn_dev:.0f}）")
         if r["drift"] > a.max_drift:
             fails.append(f"{r['name']}：段内 10s 窗极差 {r['drift']:.1f}Hz（>{a.max_drift:.0f}）——"
                          f"同一段里音高在飘，观众会在中途听到「换人」")

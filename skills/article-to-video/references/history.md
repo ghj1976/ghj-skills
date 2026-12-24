@@ -1038,3 +1038,31 @@ chunk_0 最终 atempo 后 223.9Hz → 保留共振峰微调 +2.61% 到 230.5Hz�
   `max=100`）；`audio.md` v57、`visual.md`「百分比条形图」、`scripts.md` 同步。
 - 已用真实项目的内存态测试：只改 `big` 字段 `changed_chunks()` 返回空；改 `text` 返回
   `[0]`。成片重跑 `check_all --all` 17/17 PASS。
+
+## v58：默认配音换成 Qwen3-TTS 1.7B（Vivian），并用它重做《阿波罗八号》
+
+2026-12-24 用户要求把配音链路从 VoxCPM2 换成 Qwen3-TTS 1.7B（GPU），默认 Vivian，
+并可按文章内容换音色；用新音色重生成 `2026-12-23_apollo8-flash` 看效果。
+本地装 `qwen-tts`、下载 `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（约 4.5GB），
+新增 9 套 `voices/qwen_<speaker>/` 参考音。`tts_chunks.py` 默认走 Qwen，保留
+`TTS_BACKEND="voxcpm"` 旧链路。
+
+**这次踩到的三个 Qwen 特性**
+
+1. **自然语速慢。** Vivian 实测 4.0–4.7 字/秒，Vox q1 约 6.6；按章 `TEMPO_MAP`
+   1.26–1.45 拉回约 5.9，片长 2:46.0（旧版 2:45.2）。
+2. **同一 speaker 的 f0 随 take 跳 30–50Hz，短样探针不可信。** chunk_1 前 90 字
+   探针 237Hz、整段 223Hz；chunk_2 探针 225Hz、整段 250Hz。最终用整段候选
+   （`audio/cand_qwen/`）按 clean 后读数挑 seed：chunk_1=24、chunk_2=23，章间
+   极差压到 14.3Hz。`SEED_MAP` 已写进项目配置。
+3. **尾音可能正好收在最后一位。** 不补静音时 `check_audio_tails` 五段全 FAIL；
+   `tts_chunks.py` 现在给 Qwen 每段补 0.5s 尾部静音，clean 后才能留出 0.25s 余量。
+
+**门禁适配**：Qwen 预置音色没有克隆参考，f0 波动是自然语调而非换人；自动放宽
+`check_voice`（±16%/35Hz）、`check_voice_joint`（相邻 15Hz/全片 35Hz）、
+`check_voice_drift`（章间 35Hz/单段 45Hz）。LTAS ≥0.90、MFCC ≥0.985、cps 4.0–7.5
+不放宽。apollo8 重跑 `check_all --all`：17 PASS / 0 FAIL；成片 2:46.0、32 拍。
+
+**音色切换**：`SPEAKER`/`SPEAKER_MAP` 选 9 个预置音色，`INSTRUCT`/`INSTRUCT_MAP`
+控风格；Qwen 的 `INSTRUCT` 对音高控制不稳定（写“低沉”反而升到 280Hz），
+不要拿它当变调工具。详细口径见 `audio.md` Qwen 小节。

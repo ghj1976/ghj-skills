@@ -1,0 +1,8 @@
+{
+  "backend": "qwen",
+  "speaker": "Aiden",
+  "language": "Chinese",
+  "description": "明快的美国年轻男声，适合英文科技内容",
+  "prompt_text": "这是一段音色参考。请记住这个声音的质感与语气。",
+  "atempo": 1.0
+}

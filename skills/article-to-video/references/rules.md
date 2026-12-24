@@ -729,4 +729,19 @@
     `max` 必须定为 100；只有绝对数量（条 / 人 / 次）才用样本上限做刻度。
     画图前先问一句：**观众看条长不看标签，会不会读出相反的结论？** 见 visual.md「百分比条形图」。
 
+141. **默认配音改为 Qwen3-TTS 1.7B CustomVoice（v58）：`TTS_BACKEND="qwen"`、默认 `SPEAKER="Vivian"`。**
+    需要按内容换音色时写 `SPEAKER_MAP`（chunk → speaker），风格写 `INSTRUCT` /
+    `INSTRUCT_MAP`；9 个预置音色见 `voices/qwen_*/`。Qwen 自然语速约 4.0–4.7 字/秒，
+    必须按章用 `TEMPO_MAP` 拉回目标 cps（本片 1.26–1.45），不要用 Vox 的 seed 筛选、
+    `tts_probe.py`、`pitch_tune.py` 那套流程。旧项目要回 Vox 链路显式写
+    `TTS_BACKEND="voxcpm"`。生成跑 `cuda:0`，没有 flash-attn 时本机约 15x RTF，默认
+    `--max-rtf 25`；机器变快/变慢以 `--probe` 为准。
+
+142. **Qwen 同一 speaker 的不同 take 也能差 30–50Hz；短样探针预测不了整段（v58）。**
+    本片 chunk_1 前 90 字探针 237Hz，整段 223Hz；chunk_2 探针 225Hz，整段 250Hz。
+    要换 f0 就整段生成、按 `clean_audio` 后读数挑，固定 `SEED_MAP`（本片 chunk_1=24、
+    chunk_2=23）才可复现。Qwen 模式的 f0 门禁自动放宽（`check_voice` ±16%/35Hz、
+    joint 相邻 15Hz/全片 35Hz、drift 章间 35Hz/单段 45Hz），LTAS/MFCC/cps 不放宽。
+    Qwen 尾音可能正好收在最后一位，`tts_chunks.py` 会补 0.5s 尾部静音。
+
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

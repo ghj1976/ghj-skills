@@ -30,6 +30,25 @@ python -m venv --system-site-packages .venv-tts
 - 两个推理进程约占 14GB 显存，不要开 3 个。
 - pip 包可能比 GitHub README 旧；加 `seed` 前先看真实的 `generate` / `build_prompt_cache` 签名。
 
+## Qwen3-TTS（当前默认配音）
+
+Windows venv 里装官方包，模型权重放工作区 `models/`，脚本会自动优先用本地目录：
+
+```bash
+.venv-tts/Scripts/python.exe -m pip install -U qwen-tts
+# 约 4.5GB，含 speech_tokenizer；HF 断开时用 modelscope 镜像也行
+.venv-tts/Scripts/python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice', local_dir=r'D:\test\sp01\models\Qwen3-TTS-12Hz-1.7B-CustomVoice')"
+```
+
+- 默认模型 `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（Apache-2.0），
+  `TTS_BACKEND="qwen"`、`SPEAKER="Vivian"`。
+- 输出 24kHz，`tts_chunks.py` 会自动重采样到 48kHz 给 `clean_audio.py`。
+- 没有 flash-attn 时用 `attn_implementation="sdpa"`；RTX 5080 Laptop 实测约 15x RTF
+  （16 秒音频约 4 分钟），不是环境故障，默认 `--max-rtf` 已放宽到 25。
+- 9 个预置音色的参考音在 `scripts/voices/qwen_<speaker>/`，可直接用 `SPEAKER` /
+  `SPEAKER_MAP` 切换；它们只用于音色门禁参考，不参与生成。
+- VoxCPM2 链路保留在 `TTS_BACKEND="voxcpm"`，其模型缓存与依赖照旧。
+
 ## ffmpeg / ffprobe
 
 WinGet 安装路径：

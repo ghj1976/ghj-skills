@@ -1,0 +1,8 @@
+{
+  "backend": "qwen",
+  "speaker": "Dylan",
+  "language": "Chinese",
+  "description": "清晰自然的北京年轻男声，适合口语化、轻松内容",
+  "prompt_text": "这是一段音色参考。请记住这个声音的质感与语气。",
+  "atempo": 1.0
+}

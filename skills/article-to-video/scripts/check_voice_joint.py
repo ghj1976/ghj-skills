@@ -49,6 +49,14 @@ from skill_common import (cos, f0_first, f0_windows, load_script, load_wav,
                           mfcc_emb_audio, report)
 
 BASE = Path(__file__).resolve().parent
+try:
+    import project_config as _pc
+except ImportError:
+    _pc = None
+_BACKEND = (os.environ.get("TTS_BACKEND")
+            or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
+            or "qwen").lower()
+_QWEN = _BACKEND == "qwen"
 sys.path.insert(0, str(BASE))
 script_data = load_script(BASE)
 
@@ -91,8 +99,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default=str(BASE / "audio"),
                     help="chunk_*.wav 所在目录（默认 audio/）")
-    ap.add_argument("--max-f0-jump", type=float, default=10.0,
-                    help="相邻段 f0 差 FAIL 线（Hz，默认 10）")
+    ap.add_argument("--max-f0-jump", type=float,
+                    default=15.0 if _QWEN else 10.0,
+                    help="相邻段 f0 差 FAIL 线（Hz，Vox 默认 10；Qwen 预置音色默认 15）")
     ap.add_argument("--warn-f0-jump", type=float, default=6.0,
                     help="相邻段 f0 差 WARN 线（Hz，默认 6）")
     ap.add_argument("--min-cos", type=float, default=0.95,
@@ -102,8 +111,9 @@ def main():
     ap.add_argument("--min-cos-6s", type=float, default=0.975,
                     help="2.5s 窗低于 --min-cos 时的兜底：6s 上下文余弦 ≥ 此值判内容边界（WARN），"
                          "不按换人 FAIL（默认 0.975；传 1.0 可关闭兜底，回到 v38 口径）")
-    ap.add_argument("--spread", type=float, default=18.0,
-                    help="全片段间极差 FAIL 线（Hz，默认 18，与 check_voice 一致）")
+    ap.add_argument("--spread", type=float,
+                    default=35.0 if _QWEN else 18.0,
+                    help="全片段间极差 FAIL 线（Hz，Vox 默认 18；Qwen 预置音色默认 35）")
     a = ap.parse_args()
 
     files = sorted(glob.glob(os.path.join(a.dir, "chunk_*.wav")))

@@ -1,10 +1,23 @@
 # -*- coding: utf-8 -*-
-"""用 VoxCPM2 生成 2–7 个长段，并统一音色与语速。
+"""用 Qwen3-TTS（默认）或 VoxCPM2 生成 2–7 个长段，并统一音色与语速。
+
+默认后端是 Qwen3-TTS-12Hz-1.7B-CustomVoice（GPU，Apache-2.0），默认音色 Vivian。
+后端/音色可在 project_config.py 里写：
+    TTS_BACKEND = "qwen"            # "qwen" / "voxcpm"；默认 qwen
+    SPEAKER = "Vivian"              # Qwen 预置音色（默认 Vivian）
+    SPEAKER_MAP = {"chunk_2": "Serena"}   # 按章节内容换配音（优先于 SPEAKER）
+    INSTRUCT = "新闻解说，语速偏快，吐字清楚"  # 可选的风格指令
+    INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}
+环境变量 QWEN_SPEAKER / QWEN_INSTRUCT / QWEN_MODEL / QWEN_ATTN 可临时覆盖。
+voice.json 里也可以写 speaker / instruct / prompt_text，作为音色包默认值。
 
 为什么用长段：逐句克隆会让说话人漂移（实测各 beat 基频 71–154Hz）；
 同一 prompt/reference 的 4 个长段稳定在 98–103Hz（男声）或 225–251Hz（q1 女声）。
 
-音色来源（按优先级）：
+为什么用长段：逐句克隆会让说话人漂移（实测各 beat 基频 71–154Hz）；
+同一 prompt/reference 的 4 个长段稳定在 98–103Hz（男声）或 225–251Hz（q1 女声）。
+
+音色来源（VoxCPM 后端按优先级）：
   1. 环境变量 PROMPT_WAV / REFERENCE_WAV / PROMPT_TEXT
   2. 项目里的 audio/prompt_ref.wav（自定义音色，可配 audio/reference_ref.wav）
   3. 技能自带的 voices/<VOICE>/（默认 VOICE=q1，见 voices/q1/voice.json）
@@ -36,8 +49,6 @@ import soundfile as sf
 import torch
 import numpy as np
 
-from voxcpm import VoxCPM
-
 from ffmpeg_path import ffmpeg
 
 BASE = Path(__file__).resolve().parent
@@ -46,10 +57,20 @@ import script_data  # noqa: E402
 
 AUD = BASE / "audio"
 AUD.mkdir(exist_ok=True)
+try:
+    import project_config as _pc
+except ImportError:
+    _pc = None
+
+BACKEND = (os.environ.get("TTS_BACKEND")
+           or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
+           or "qwen").lower()
 MODEL = os.environ.get("VOX_MODEL", "openbmb/VoxCPM2")
 STEPS = int(os.environ.get("VOX_STEPS", "10"))
 CFG = float(os.environ.get("VOX_CFG", "2.0"))
-VOICE = os.environ.get("VOICE", "q1")
+VOICE = os.environ.get("VOICE") or (
+    getattr(_pc, "VOICE", None) if _pc else None) or (
+    "qwen_vivian" if BACKEND == "qwen" else "q1")
 VOICE_DIR = BASE / "voices" / VOICE
 try:                       # 项目可在 project_config.GROUPS 里自定义分段（本片 4 段）
     from project_config import GROUPS as _GROUPS
@@ -58,7 +79,6 @@ except ImportError:
 GROUPS = _GROUPS or [(i, min(i + 1, len(script_data.SCENES) - 1))
                      for i in range(0, len(script_data.SCENES), 2)]   # 每段 2 个场景
 try:
-    import project_config as _pc
     EXCLUDE = getattr(_pc, "EXCLUDE", set())
     _CFG_TEMPO = getattr(_pc, "TEMPO", None)
 except ImportError:
@@ -85,6 +105,67 @@ TEMPO = float(os.environ.get("TEMPO")
               else (_CFG_TEMPO if _CFG_TEMPO is not None else META.get("atempo", 1.0)))
 
 
+def qwen_model_path():
+    """Qwen 模型路径：环境变量/项目配置 > 工作区 models/ 下的本地权重 > HF 模型 id。"""
+    p = os.environ.get("QWEN_MODEL")
+    if p:
+        return p
+    if _pc is not None:
+        p = getattr(_pc, "QWEN_MODEL", None)
+        if p:
+            return p
+    try:
+        local = BASE.parents[1] / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+        if local.exists():
+            return str(local)
+    except IndexError:
+        pass
+    return "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+
+
+def qwen_speaker(gi):
+    """按 chunk 选 Qwen 预置音色：环境变量 > SPEAKER_MAP > project_config.SPEAKER > voice.json > Vivian。"""
+    env = os.environ.get("QWEN_SPEAKER")
+    if env:
+        return env
+    if _pc is not None:
+        smap = getattr(_pc, "SPEAKER_MAP", None) or {}
+        if f"chunk_{gi}" in smap:
+            return smap[f"chunk_{gi}"]
+        s = getattr(_pc, "SPEAKER", None)
+        if s:
+            return s
+    return META.get("speaker") or "Vivian"
+
+
+def qwen_instruct(gi):
+    """按 chunk 给 Qwen 风格指令：环境变量 > INSTRUCT_MAP > project_config.INSTRUCT > voice.json。"""
+    env = os.environ.get("QWEN_INSTRUCT")
+    if env:
+        return env
+    if _pc is not None:
+        imap = getattr(_pc, "INSTRUCT_MAP", None) or {}
+        if f"chunk_{gi}" in imap:
+            return imap[f"chunk_{gi}"]
+        ins = getattr(_pc, "INSTRUCT", None)
+        if ins:
+            return ins
+    return META.get("instruct") or ""
+
+
+def qwen_generate(model, text, gi):
+    """Qwen 预置音色生成，返回 (wav, sr)。"""
+    spk = qwen_speaker(gi)
+    ins = qwen_instruct(gi)
+    lang = os.environ.get("QWEN_LANGUAGE") or META.get("language") or "Chinese"
+    wavs, sr = model.generate_custom_voice(
+        text=text, language=lang, speaker=spk, instruct=ins)
+    w = np.asarray(wavs[0], dtype=np.float32).squeeze()
+    print(f"  speaker={spk} language={lang}"
+          + (f" instruct={ins!r}" if ins else ""), flush=True)
+    return w, sr
+
+
 def voice_seed(meta):
     """种子优先级：VOX_SEED 环境变量 > voice.json 的 preferred_seed > 20。
 
@@ -102,6 +183,18 @@ def voice_seed(meta):
 
 
 SEED, SEED_SRC = voice_seed(META)
+
+
+def chunk_seed(gi):
+    """逐段 seed：环境变量 VOX_SEED > project_config.SEED_MAP > voice.json/默认。"""
+    env = os.environ.get("VOX_SEED")
+    if env:
+        return int(env)
+    if _pc is not None:
+        smap = getattr(_pc, "SEED_MAP", None) or {}
+        if f"chunk_{gi}" in smap:
+            return int(smap[f"chunk_{gi}"])
+    return SEED
 
 PROBE_TEXT = "这是一段用来检查配音生成速度的测试文本。请用正常、平稳的语速朗读，不要刻意放慢，也不需要加快；连续念完这几句话，用来确认生成耗时是否在正常范围内。"
 
@@ -184,6 +277,16 @@ def apply_tempo(path):
     print(f"  tempo {TEMPO} 已应用（原始存 {raw.name}）", flush=True)
 
 
+def ensure_48k(path, sr):
+    """Qwen 原生 24kHz；后续 clean_audio 要求 48kHz，这里统一重采样（只改采样率）。"""
+    if sr == 48000:
+        return
+    tmp = path.with_name(path.stem + "_resample.wav")
+    subprocess.run([ffmpeg(), "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(path), "-ar", "48000", "-ac", "1", str(tmp)], check=True)
+    tmp.replace(path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--part", type=int, default=0)
@@ -192,10 +295,11 @@ def main():
     ap.add_argument("--of", type=int, default=1)
     ap.add_argument("--probe", action="store_true",
                     help="只跑一段约 10 秒的测试，报告 RTF；超过 --max-rtf 退出 2")
+    default_rtf = os.environ.get("VOX_MAX_RTF") or ("25" if BACKEND == "qwen" else "5")
     ap.add_argument("--max-rtf", type=float,
-                    default=float(os.environ.get("VOX_MAX_RTF", "5")),
-                    help="生成耗时/音频时长 的上限倍率（v50 起默认 5；0=不限制；"
-                         "环境变量 VOX_MAX_RTF 可覆盖）")
+                    default=float(default_rtf),
+                    help="生成耗时/音频时长 的上限倍率（Vox 默认 5；Qwen 本机实测约 15x，"
+                         "默认 25；0=不限制；环境变量 VOX_MAX_RTF 可覆盖）")
     ap.add_argument("--stop-on-fail", action="store_true",
                     help="某段整段 f0 检查不合格就停（v46）。5 段以内不建议开："
                          "每停一次都要重载模型（约 1.5–2.5 分钟），往往比跑完再只补失败段更慢")
@@ -224,31 +328,53 @@ def main():
     elif bad is None:
         print("[freeze] 尚未上锁：TTS 前建议跑 `python freeze_script.py`（只改画面不受影响）。",
               flush=True)
-    if not Path(PROMPT).exists():
-        raise SystemExit(
-            f"缺少音色参考 {PROMPT}：用 make_voice_ref.py 生成，或拷一份 4–8 秒、文本已知的音频到 audio/prompt_ref.wav")
-    if not PROMPT_TEXT:
-        raise SystemExit("缺少 PROMPT_TEXT：voice.json 没有 prompt_text，也没设环境变量")
-    print(f"voice={VOICE} tempo={TEMPO} seed={SEED}（{SEED_SRC}）\n"
-          f"  prompt={PROMPT}\n  reference={REFERENCE}", flush=True)
-    ref_f0, _ref20, _refc = f0_report(PROMPT)
-    if ref_f0:
-        print(f"  参考音 f0={ref_f0:.1f}Hz（写进 voice.json 的 preferred_seed 就是按它挑的）",
-              flush=True)
+    if BACKEND == "voxcpm":
+        if not Path(PROMPT).exists():
+            raise SystemExit(
+                f"缺少音色参考 {PROMPT}：用 make_voice_ref.py 生成，或拷一份 4–8 秒、文本已知的音频到 audio/prompt_ref.wav")
+        if not PROMPT_TEXT:
+            raise SystemExit("缺少 PROMPT_TEXT：voice.json 没有 prompt_text，也没设环境变量")
+    print(f"backend={BACKEND} voice={VOICE} tempo={TEMPO} seed={SEED}（{SEED_SRC}）", flush=True)
+    ref_f0 = None
+    if Path(PROMPT).exists():
+        print(f"  prompt={PROMPT}\n  reference={REFERENCE}", flush=True)
+        ref_f0, _ref20, _refc = f0_report(PROMPT)
+        if ref_f0:
+            print(f"  参考音 f0={ref_f0:.1f}Hz（写进 voice.json 的 preferred_seed 就是按它挑的）",
+                  flush=True)
 
-    model = VoxCPM.from_pretrained(MODEL, load_denoiser=False, optimize=False, device="cuda")
-    cache = model.tts_model.build_prompt_cache(
-        prompt_text=PROMPT_TEXT, prompt_wav_path=PROMPT, reference_wav_path=REFERENCE)
+    if BACKEND == "qwen":
+        from qwen_tts import Qwen3TTSModel
+        qwen_model = qwen_model_path()
+        print(f"  加载 Qwen3-TTS：{qwen_model}", flush=True)
+        model = Qwen3TTSModel.from_pretrained(
+            qwen_model, device_map="cuda:0", dtype=torch.bfloat16,
+            attn_implementation=os.environ.get("QWEN_ATTN", "sdpa"))
+        if hasattr(model, "get_supported_speakers"):
+            try:
+                print(f"  可用音色：{', '.join(model.get_supported_speakers() or [])}", flush=True)
+            except Exception:
+                pass
+        cache = None
+    else:
+        from voxcpm import VoxCPM
+        model = VoxCPM.from_pretrained(MODEL, load_denoiser=False, optimize=False, device="cuda")
+        cache = model.tts_model.build_prompt_cache(
+            prompt_text=PROMPT_TEXT, prompt_wav_path=PROMPT, reference_wav_path=REFERENCE)
     print("模型已加载", flush=True)
 
     if a.probe:
         t = time.time()
-        torch.manual_seed(SEED)
-        o, _, _ = model.tts_model.generate_with_prompt_cache(
-            target_text=PROBE_TEXT, prompt_cache=cache,
-            cfg_value=CFG, inference_timesteps=STEPS)
-        w = o.detach().float().cpu().numpy().squeeze()
-        dur = len(w) / 48000
+        torch.manual_seed(chunk_seed(gi))
+        if BACKEND == "qwen":
+            w, sr = qwen_generate(model, PROBE_TEXT, 0)
+        else:
+            o, _, _ = model.tts_model.generate_with_prompt_cache(
+                target_text=PROBE_TEXT, prompt_cache=cache,
+                cfg_value=CFG, inference_timesteps=STEPS)
+            w = o.detach().float().cpu().numpy().squeeze()
+            sr = 48000
+        dur = len(w) / sr
         gen = time.time() - t
         rtf = gen / max(dur, 1e-6)
         print(f"[probe] audio={dur:.2f}s gen={gen:.1f}s rtf={rtf:.1f}x"
@@ -279,18 +405,26 @@ def main():
                   "先退出、改完并删掉受影响 chunk，再重跑 freeze_script.py。", flush=True)
             return 4
         text = chunk_text(gi)
-        if len(text) > 300:
+        if BACKEND == "voxcpm" and len(text) > 300:
             print(f"  [warn] chunk {gi} 文本 {len(text)} 字 > 300：VoxCPM2 单段上限 "
                   f"max_len=2000，长上下文会变慢且有截断风险。"
                   f"清单片建议在 project_config.GROUPS 里改成一场景一段（v41）。", flush=True)
         t = time.time()
-        torch.manual_seed(SEED)
-        o, _, _ = model.tts_model.generate_with_prompt_cache(
-            target_text=text, prompt_cache=cache,
-            cfg_value=CFG, inference_timesteps=STEPS)
-        w = o.detach().float().cpu().numpy().squeeze()
-        sf.write(str(out), w, 48000)
-        dur = len(w) / 48000
+        torch.manual_seed(chunk_seed(gi))
+        if BACKEND == "qwen":
+            w, sr = qwen_generate(model, text, gi)
+            # Qwen 有时把尾音正好收在最后一位；补 0.5s 静音，clean_audio 才能留出
+            # 0.25s 段尾余量（check_audio_tails 要求末尾 100ms ≤ -45dB）。
+            w = np.concatenate([w, np.zeros(int(0.5 * sr), dtype=w.dtype)])
+        else:
+            o, _, _ = model.tts_model.generate_with_prompt_cache(
+                target_text=text, prompt_cache=cache,
+                cfg_value=CFG, inference_timesteps=STEPS)
+            w = o.detach().float().cpu().numpy().squeeze()
+            sr = 48000
+        sf.write(str(out), w, sr)
+        dur = len(w) / sr
+        ensure_48k(out, sr)
         gen = time.time() - t
         rtf = gen / max(dur, 1e-6)
         print(f"chunk {gi} chars={len(text)} dur={dur:.2f}s cps={len(text)/dur:.2f} "

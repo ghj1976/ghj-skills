@@ -134,6 +134,60 @@ ASR 缓存位置：`audio/asr_cache.json`（含音频 SHA1、模型名、Whisper
 
 ## 阶段 2 — 配音
 
+### 当前默认：Qwen3-TTS 1.7B CustomVoice（GPU，本地）
+
+`tts_chunks.py` 默认后端是 `qwen`：`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（Apache-2.0），
+默认音色 **Vivian**（明亮、略带锐气的年轻女声）。模型约 4.5GB，装在
+`<工作区>/models/Qwen3-TTS-12Hz-1.7B-CustomVoice/`；`QWEN_MODEL` 或
+`project_config.QWEN_MODEL` 可改路径。需要 Windows venv 里装 `qwen-tts`（`pip install -U qwen-tts`）
+和 CUDA torch；生成跑在 `cuda:0`、`bfloat16`、`attn_implementation="sdpa"`
+（没有 flash-attn 也能跑，RTX 5080 Laptop 实测约 **15x RTF**，5 段片约 40 分钟，属于正常）。
+
+`project_config.py` 里控制音色与风格：
+
+```python
+TTS_BACKEND = "qwen"                       # 默认；改 "voxcpm" 才回旧链路
+SPEAKER = "Vivian"                         # 默认音色
+SPEAKER_MAP = {"chunk_3": "Serena"}        # 按章节内容换音色（优先于 SPEAKER）
+INSTRUCT = "纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。"
+INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}   # 按章调节风格
+```
+
+可选音色（`speaker` 名，不区分大小写；每套参考音在 `scripts/voices/qwen_<name>/`）：
+
+| speaker | 音色 | 适合内容 |
+|---|---|---|
+| **Vivian**（默认） | 明亮、略带锐气的年轻女声 | 科技、快讯、年轻化内容 |
+| Serena | 温暖、柔和的年轻女声 | 故事、情感、悬念叙述 |
+| Uncle_Fu | 低沉醇厚的成熟男声 | 历史、解读、权威感内容 |
+| Dylan | 清晰自然的北京年轻男声 | 口语化、轻松内容 |
+| Eric | 活泼的成都男声 | 轻松、生活化内容 |
+| Ryan | 节奏感强的力量型男声 | 强节奏、英文内容 |
+| Aiden | 明快的美国年轻男声 | 英文科技内容 |
+| Ono_Anna | 俏皮的日本年轻女声 | 日文、轻快内容 |
+| Sohee | 温暖、情感丰富的韩国女声 | 韩文、情感内容 |
+
+音色由 `speaker` 固定，没有 VoxCPM 的 seed 抽签；`INSTRUCT` 会影响语速和情绪，改完要实测 cps。
+`check_voice.py` 默认拿 `voices/qwen_vivian/prompt_ref.wav` 作参考；换音色后设
+`VOICE=qwen_serena` 或把 `SPEAKER_MAP` 用到的音色写进 `project_config.VOICE`。
+旧版 VoxCPM2 仍可通过 `TTS_BACKEND="voxcpm"` 使用。
+
+**Qwen 的实测口径（2026-12-23《阿波罗八号》返工）**：
+
+- 自然语速偏慢：Vivian 实测 4.0–4.7 字/秒，目标仍按原片约 5.9 字/秒；
+  用 `TEMPO_MAP` 逐段 atempo（本片 1.26–1.45），不要用统一 TEMPO 硬压。
+  当 `TEMPO=1.0` 时 `tts_chunks.py` 只写 `chunk_N.wav`，重清前先把它复制成
+  `chunk_N_raw.wav`，否则 `clean_audio.py` 会把 atempo 叠在已处理音频上。
+- 同一 speaker 的 f0 仍会随 take 跳 30–50Hz；**短样探针预测不了整段**（前 90 字测 225Hz，
+  整段却是 250Hz）。要换 f0 必须在整段生成后量，或用 `audio/cand_qwen/` 存候选、
+  按 `clean_audio` 后读数挑（`TORCH` seed 用 `VOX_SEED` 传入，记得同时加进 `WSLENV`）。
+  本片 chunk_1 用 seed24（223.3Hz）、chunk_2 用 seed23（236.6Hz）才把章间极差压到 14.3Hz。
+- Qwen 预置音色的 f0 门禁比克隆链路宽：`check_voice` 默认 ±16% / 段间 35Hz，
+  `check_voice_joint` 相邻 15Hz / 全片 35Hz，`check_voice_drift` 章间 35Hz、单段漂移 45Hz。
+  仍然要求 LTAS ≥0.90、MFCC ≥0.985、cps 4.0–7.5；这些门禁在 Qwen 模式下自动生效。
+- Qwen 有时把尾音正好收在最后一位；`tts_chunks.py` 已在每段尾部补 0.5s 静音，
+  让 `clean_audio.py` 留出 0.25s 段尾余量（否则 `check_audio_tails` 必 FAIL）。
+
 有 VoxCPM2 就用。注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：
 
 ```python

@@ -38,9 +38,18 @@ from skill_common import (corr, cos, f0_median, f0_whole, load_script, load_wav,
 
 BASE = Path(__file__).resolve().parent
 AUD = BASE / "audio"
-VOICE = os.environ.get("VOICE", "q1")
+VOICE = os.environ.get("VOICE", "qwen_vivian")
 
 script_data = load_script(BASE)
+
+try:
+    import project_config as _pc
+except ImportError:
+    _pc = None
+_BACKEND = (os.environ.get("TTS_BACKEND")
+            or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
+            or "qwen").lower()
+_QWEN = _BACKEND == "qwen"
 
 
 def tempo_warnings():
@@ -62,8 +71,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ref", nargs="?", help="参考音频（默认 audio/prompt_ref.wav → voices/<VOICE>/prompt_ref.wav）")
     ap.add_argument("--baseline", default=None, help="上一版项目的 audio/ 目录，用来比“跟上一版像不像”")
-    ap.add_argument("--f0-tol", type=float, default=0.08, help="基频允许偏离参考的百分比（默认 0.08）")
-    ap.add_argument("--spread", type=float, default=18.0, help="段间基频极差上限 Hz（默认 18）")
+    ap.add_argument("--f0-tol", type=float, default=0.16 if _QWEN else 0.08,
+                    help="基频允许偏离参考的百分比（Vox 默认 0.08；Qwen 预置音色默认 0.16）")
+    ap.add_argument("--spread", type=float, default=35.0 if _QWEN else 18.0,
+                    help="段间基频极差上限 Hz（Vox 默认 18；Qwen 默认 35）")
     ap.add_argument("--mfcc-min", type=float, default=0.985, help="与参考的 MFCC 相似度下限（默认 0.985）")
     ap.add_argument("--cps-warn", type=float, default=0.12,
                     help="某段 cps 相对全片中位偏离超过多少报 WARN（默认 0.12）")

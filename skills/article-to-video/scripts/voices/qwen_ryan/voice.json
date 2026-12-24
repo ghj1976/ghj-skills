@@ -1,0 +1,8 @@
+{
+  "backend": "qwen",
+  "speaker": "Ryan",
+  "language": "Chinese",
+  "description": "节奏感强的力量型男声，适合英文或强节奏内容",
+  "prompt_text": "这是一段音色参考。请记住这个声音的质感与语气。",
+  "atempo": 1.0
+}

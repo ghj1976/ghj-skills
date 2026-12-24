@@ -22,3 +22,17 @@ EXCLUDE = set()
 # 统一一个 TEMPO 会“有的快有的慢”；逐段给值能拉到 5.6–5.9。
 # 不要为了调速叠第二次 atempo：0.78 再 0.91 会让声音发闷，像换了个人。
 # TEMPO_MAP = {"chunk_0": 0.744, "chunk_1": 0.855, "chunk_2": 0.843, "chunk_3": 0.763}
+
+
+# ---- 配音后端 ----
+# 默认 Qwen3-TTS-12Hz-1.7B-CustomVoice（GPU 本地）。旧 VoxCPM2 链路写 "voxcpm"。
+# TTS_BACKEND = "qwen"
+# 默认音色（9 个预置，见 voices/qwen_*/voice.json 或 references/audio.md 的音色表）
+# SPEAKER = "Vivian"
+# 按章节内容换配音：chunk 编号 -> speaker
+# SPEAKER_MAP = {"chunk_2": "Serena"}
+# 全片/逐章风格指令（影响语速、情绪、语气）
+# INSTRUCT = "纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。"
+# INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}
+# Qwen 同一音色不同 take 的 f0 也会差 30–50Hz；按整段实测结果固定每段 seed
+# SEED_MAP = {"chunk_1": 24, "chunk_2": 23}

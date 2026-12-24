@@ -1,11 +1,11 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 长段配音、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian，可按内容换音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
 
-**一个文章地址 → 一条 2:15–3:30 的解说片**（9:16 竖屏或 16:9 横屏）：VoxCPM2 长段配音、
+**一个文章地址 → 一条 2:15–3:30 的解说片**（9:16 竖屏或 16:9 横屏）：Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian）、
 ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版式。不需要先反问一堆问题——
 先按流程跑一遍，缺什么在对应阶段问。
 
@@ -32,7 +32,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
 | **1.5 冻稿** | `mock_timeline.py` → `check_all --phase pre` 全过 → `freeze_script.py` 上文本锁 | [audio.md](references/audio.md) | 锁文件 + 之后改 text 会被 `tts_chunks` 拒绝 |
-| 2 配音 | 2–7 个长段（清单片一场景一段）；先 `tts_preflight.sh` + `--probe`，逐段定 cps；整段前可先 `tts_probe.py` 用 10 秒短样筛 seed；≤5 段一次跑完，失败段先 `tempo_sweep.py`，±4% 内的 f0 残差用 `pitch_tune.py`，别急着整段换种子 | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
+| 2 配音 | 2–7 个长段（清单片一场景一段）；默认 `tts_chunks.py` 走 Qwen3-TTS 1.7B（GPU，音色由 `SPEAKER`/`SPEAKER_MAP` 定，默认 Vivian）；先 `tts_preflight.sh` + `--probe` 测 RTF（Qwen 本机约 15x，默认上限 25x）；≤5 段一次跑完，按 cps/章长调 `TEMPO`；VoxCPM 旧链路才用 seed 筛选/`tts_probe.py`/`pitch_tune.py` | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
 | 3 音频 | 连续 `narration.wav`、垫乐/音效/混音 | [audio.md](references/audio.md) | `check_audio.py` |
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
