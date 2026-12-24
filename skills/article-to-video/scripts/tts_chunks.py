@@ -365,7 +365,7 @@ def main():
 
     if a.probe:
         t = time.time()
-        torch.manual_seed(chunk_seed(gi))
+        torch.manual_seed(chunk_seed(0))
         if BACKEND == "qwen":
             w, sr = qwen_generate(model, PROBE_TEXT, 0)
         else:

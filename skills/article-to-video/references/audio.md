@@ -703,3 +703,21 @@ python align_asr2.py && python build_audio_cont.py
 
 pitch_tune 只改 clean 后的 `chunk_*.wav`，不改 raw；所以**任何一次重跑 clean_audio 都会
 冲掉它**。不要先把音高调到门内，再去改 tempo。→ 规则 139。
+
+## v58：GPU 没跑满时，优先“多进程分段”，不要把多段塞进一次 batch
+
+2026-12-24《不会编程 8个月赚350万》实测（RTX 5080 Laptop 16G，Qwen3-TTS 1.7B Vivian）：
+
+- **单流单段**：GPU 利用率 14–22%，RTF 约 3.2–4.2x；5 段长段串行约十几分钟。
+- **一次 batch 5 段**（`generate_custom_voice(text=[...])`）：整批 RTF 降到 **1.1x**，
+  但声音质量明显变差——成品 cps 只有 4.0 左右、f0 漂到 192–259Hz、段内极差 54–66Hz，
+  `check_voice` / `check_voice_joint` 全不过。**省下来的时间会花在重配上，不划算。**
+- **3 个进程各跑一段（`--part N --of 3`）**：每段仍是独立的单文本生成，音色口径不变；
+  GPU 利用率到 **77%**，显存约 15G，墙钟时间约为串行的 **1/2**。这是本片采用的加速方式。
+- 并发后每个进程的 RTF 会升高（实测 4.1–6.1x），但总墙钟更短；不要用单段 RTF 判断收益。
+- 并发的进程数按显存定：单进程约 3.5–4G（含桌面基础占用），16G 卡可开 3 个；
+  4 个以上先看显存，Windows 会转共享内存并变慢。
+- `flash-attn is not installed` 的警告来自语音 tokenizer 的 whisper encoder，不是主生成循环；
+  主瓶颈是自回归 talker 的小 batch。装 flash-attn 收益有限，先做并发。
+- 并发不改变歌词锁/文本锁：每个进程启动时都会检查 `out/script_freeze.json`，并行前先锁稿。
+- 同理，`tts_chunks.py --probe` 在 v58 修掉了 `chunk_seed(gi)` 未定义（探针阶段没有 gi）的崩溃。
