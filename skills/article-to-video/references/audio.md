@@ -721,3 +721,31 @@ pitch_tune 只改 clean 后的 `chunk_*.wav`，不改 raw；所以**任何一次
   主瓶颈是自回归 talker 的小 batch。装 flash-attn 收益有限，先做并发。
 - 并发不改变歌词锁/文本锁：每个进程启动时都会检查 `out/script_freeze.json`，并行前先锁稿。
 - 同理，`tts_chunks.py --probe` 在 v58 修掉了 `chunk_seed(gi)` 未定义（探针阶段没有 gi）的崩溃。
+
+## v59：Qwen 片的返工账——三个坑，按这个顺序躲
+
+2026-12-24《不会编程 8个月赚350万》一共 4 轮 TTS：无 INSTRUCT 首轮、加 INSTRUCT 重跑、
+chunk3 补 3 个 seed、chunk0/chunk4 各补 3 个 seed。时间主要花在**补种**，不是生成。可复用的顺序：
+
+1. **先写 INSTRUCT 再生成**。同一段 chunk 0、同 seed 20：无 INSTRUCT 自然语速 4.11 字/秒、
+   有 INSTRUCT 4.78 字/秒；指令用
+   `纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。`
+   不写指令的“先跑一版看看”往往整片要重跑。
+2. **一场景一段 + 3 进程并行**。`GROUPS=[(0,0),…,(4,4)]`，`--part 0/1/2 --of 3`；
+   16G 卡显存约 15G、GPU 77%。单流时 14–22%。**不要**一次 batch 5 段：
+   整批 RTF 1.1x 看着香，但 cps 掉到 4.0、f0 漂 192–259Hz，三关不过。
+3. **种子先抄再补**。从上一个 Qwen 片抄 `SEED_MAP`（本片起点：
+   `chunk_0=21, chunk_1=24, chunk_2=23, chunk_3=21, chunk_4=21`）。
+   `check_voice` 后只对 `LTAS<0.90` 或 `段内极差>40Hz` 的段补；
+   补种用 `qwen_regen.py <seed> <chunk>` 并行跑，`score_cand.py "audio/cand/qwen_chunkN_seed*.wav"` 打分。
+   挑 LTAS ≥0.90、MFCC ≥0.985、f0 贴近同片其他段、漂移 ≤40Hz 的候选。
+4. **Mock 的 5.7 字/秒是“成品目标”，不是 Qwen 自然语速**。Qwen Vivian 自然约 4.0–4.8 字/秒；
+   计划用 `TEMPO_MAP` 拉到 5.8（1.2–1.5x 的 atempo），所以文本预算仍按 5.8 算。
+   若打算不加速直接用，预算必须按 4.5 重算，否则章长和总时长会超。
+5. **chunk 0/4 的 LTAS 最容易掉**。它们短、句尾多；seed20 常只有 0.88–0.898。
+   先备 seed 21 候选，能省掉一轮。`check_voice` 的 `音色` 失败就是 LTAS<0.90，
+   不要只盯 f0。
+6. `check_voice_joint` 的相邻段 f0 差阈值是 15Hz（>15 才 FAIL）。chunk3→4 差 15.0Hz 就是
+   压线失败；把后一段换成更接近前一段的 seed，比事后 pitch 更干净。
+
+本轮产出的可复用脚本：`qwen_regen.py`（按 seed 生成单段候选）、`score_cand.py`（候选打分）。

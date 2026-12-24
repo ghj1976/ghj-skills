@@ -90,6 +90,25 @@ TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU
 整段生成前可先跑 `python tts_probe.py --chunks all --seeds 20,21,22,23`：每段只生成约 10 秒，
 挑 2 个 seed 再整段；整段后若只差几 Hz，用 `pitch_tune.py`（保留共振峰，≤4%），不要整段重配。
 
+## 开工前 5 分钟：先勾掉这 7 条（v59）
+
+1. **文本预算按 5.8 字/秒**：单章 ≤220 字（≈38s）、开场 ≤140 字（≈24s）。
+   `mock_timeline.py` 后立刻跑 `check_visual_mix.py` + `check_text_gap.py`，不等渲染。
+2. **`check_plain.py` 从第一场就看**：阿拉伯数字 ≤6 个、英文词出现次数 ≤4；
+   大数写中文，`Claude / Sancar / Virlo` 每出现一次都算一个英文词。
+3. **Qwen 必写 INSTRUCT**（缺失会语速偏低、f0 漂更大）；16G 卡用
+   `--part 0/1/2 --of 3` 三进程，**不要**把 5 段塞进一次 batch（音色会漂）。
+4. **种子先抄再补**：从上一个 Qwen 片抄 `SEED_MAP`，本片可用起点
+   `0→21, 1→24, 2→23, 3→21, 4→21`；`check_voice` 后只补 LTAS<0.90 或段内漂移>40Hz 的段，
+   补种用 `qwen_regen.py`，不同 seed 并行，再用 `score_cand.py` 打分。
+5. **版式提前守**：不用 `list` / `layers`；`full` 只配 1.42:1 的 `*_tall`；相邻别同版式；
+   16:9 原图一律 `card`。
+6. **公式只用常见符号**：`= × % →` 可以；`⁻¹`、`²`、`㎡` 等上标先测，渲后抽帧看有没有豆腐块。
+7. **sub 显式换行**：每行 ≤14 字，别让“里 / 的 / 了”单独一行；只改
+   `sub / big / extras / img / layout` 用 `patch_timeline.py`，不重配。
+
+出问题先跑 `check_all.py --phase pre` 再决定改哪一层；锁稿后不碰 `text`。
+
 ## 门禁：一条命令
 
 ```bash

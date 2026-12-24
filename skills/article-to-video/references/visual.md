@@ -669,3 +669,23 @@ python crop_panels.py assets/img01.png
 - `img11` 这类单张竖幅插画不是多格图；`check_visual_mix` 不会误报。
 
 `scripts/render.py` 是可直接用的竖屏渲染器。首次渲染前改项目副本里的 `BRAND`、`TITLE_MAIN`、`TITLE_SUB`、`TITLE_KICKER`、`TITLE_CREDIT`、`END_L1/L2/Q/CTA/SOURCE`、`DATA_SOURCE`，或设置对应的 `VIDEO_*` 环境变量；开场第一句就是钩子/原声时设 `VIDEO_NO_TITLE=1` 跳过那 1 秒标题卡。不要带着示例品牌名出片。
+
+## v59：画面返工大多可以在锁稿前消灭
+
+2026-12-24《不会编程 8个月赚350万》在 TTS 后改了 4 次画面/字幕，每次重渲 1 分钟；
+这些在写 beat 时就能发现：
+
+1. **`list` / `layers` 是重文字面板，check_visual_mix 默认判 FAIL**。四个梯队/四个条件
+   这种“一行一条”的内容，用 `flow`（时间/顺序）或 `table`（`chips` / `cards`），
+   不要用 `list`。
+2. **`full` 只配 1.42:1 的图**。文章 16:9 原图直接进 `full` 会上下留黑边；
+   要 `full` 就居中裁出 `*_tall.png`（本片裁成 1073×756），要原图就一律 `card`。
+3. **相邻镜头别同版式**。全片都 `card` 会连续触发 `同一版式连续出现` 警告；
+   在 `mock_timeline` 后跑 `check_visual_mix.py`，当场调版式，不等三分钟渲染。
+4. **缺字形要提前避开**。`⁻¹`、`²`、`㎡` 这类上标/特殊符号在当前字体里可能是豆腐块；
+   公式写 `不可替代性 × 触达与信任密度 × 定价权` 这种常见字符即可。
+   渲染后至少抽 3 帧（开场、公式/表格页、结尾）看大字和 quote。
+5. **sub 每行 ≤14 字，显式换行**。长句让 render 自动折行会出现“里”“的”单独一行；
+   结尾、章末问句、带问号的句子优先手动断。
+6. **只改画面/字幕用 `patch_timeline.py`**。它只同步 `img/layout/sub/big/extras`，
+   时间轴不动、不重配；改完直接 `render.py parallel 6`，再跑 `check_visual_mix` 与 `check_all --all`。
