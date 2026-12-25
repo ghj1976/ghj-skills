@@ -749,3 +749,39 @@ chunk3 补 3 个 seed、chunk0/chunk4 各补 3 个 seed。时间主要花在**�
    压线失败；把后一段换成更接近前一段的 seed，比事后 pitch 更干净。
 
 本轮产出的可复用脚本：`qwen_regen.py`（按 seed 生成单段候选）、`score_cand.py`（候选打分）。
+
+## v60：Qwen 的止损顺序——先定声音，再定文本，最后才补种
+
+2026-12-25《年薪16万美元、暴涨77%：营销工程师到底狠在哪？》实测：成片 2:38.3、33 拍、
+17/17 门禁 PASS；全流程约 1 小时 07 分，**约 50 分钟在 Qwen 音色返工**（两轮整片 + 约 20 个
+整段候选），渲染只有 0.8 分钟。按下面顺序，能把返工压到一两轮。
+
+1. **首轮用默认 INSTRUCT，不要自创。** 默认是
+   `纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。`
+   本片首轮自创“科技解说/语气笃定/揭秘感”，五段 raw f0 245–277Hz、LTAS 0.78–0.86，
+   整片重配；换回默认后 raw f0 242–251Hz、LTAS 0.91–0.98。**INSTRUCT 会同时改语速、f0、LTAS**；
+   换指令前生成的候选按旧风格作废，不能混用。`project_config.py` 已默认写入生效值。
+2. **先跑一版五段，clean 后三关，只补失败段。** `SEED_MAP` 从上一个 Qwen 片抄只是起点，
+   不保证跨文本；`check_voice` / `joint` / `drift` 一起看。只对 `LTAS<0.90`、段内漂移超线、
+   或相邻 f0 超 15Hz 的段补候选。
+3. **补种前先按三条硬条件筛。** raw LTAS ≥0.90；raw f0 在目标带（记住 atempo 会把它推高）；
+   raw 时长能在目标章长内被 atempo 消化。`qwen_regen.py` 三个 seed 并行，`score_cand.py` 打分；
+   不要只追单点 f0。**一段连续两批（≤6 个候选）仍不过，就改文本/指令/tempo，停止抽签。**
+   本片 chunk1 抽了 4 批 12 个候选，最后是 seed25 + atempo 1.90 才过。
+4. **以 clean 后读数为准；atempo 对 Qwen 的 f0/LTAS 非单调。**
+   本片 chunk4 seed22 的成品 f0：1.22→266.3、1.24→260.2、1.25→267.8Hz；
+   chunk0 的 `tempo_sweep` 预测 1.34→261.7Hz、clean 后实测 271.0Hz（sweep 不裁停顿）。
+   所以 sweep 只用来挑区间，最终改 `TEMPO_MAP` → `clean_audio.py` → 三关。
+5. **QC 读数只看“能不能过三关”，不要追完美。** `pitch_tune.py` 只处理三关余几 Hz；
+   本片几次 0.9%–3% 的微调被频谱质心护栏拒绝（+130–145Hz），应改 tempo 或换候选，不要绕护栏。
+6. **`check_sync` 报“章节首拍慢”时先看 ASR 原生边界。**
+   本片 chunk3 的 03_01 起音很轻，吸附从 4.78s 推到 5.73s，首拍 cps 2.97、下一拍开头被吃；
+   `check_cuts` 看不出、`fix_sync --fix` 也修不动。用
+   `python restore_asr_cuts.py --chunks 3 --apply` 恢复 `audio/asr_times.json` 的边界，
+   再复跑 `check_cuts → check_sync`；仍有首拍 <3.4，就删首拍的字或提高该 chunk 的 atempo。
+   `check_sync` 只数汉字和数字读法，不数标点；短句多的首拍更容易“图赖着”。
+
+**本片终版参数**：`INSTRUCT` 用默认；`SEED_MAP={"chunk_0":30,"chunk_1":25,"chunk_2":24,
+"chunk_3":24,"chunk_4":26}`；`TEMPO_MAP={"chunk_0":1.33,"chunk_1":1.90,"chunk_2":1.42,
+"chunk_3":1.82,"chunk_4":1.25}`；成品 f0 244.2/240.0/253.5/243.5/245.6Hz，
+cps 5.98/5.89/5.92/5.69/6.04，三关 PASS，章间极差 13.5Hz。

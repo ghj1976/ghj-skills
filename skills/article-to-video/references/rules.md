@@ -731,9 +731,10 @@
 
 141. **默认配音改为 Qwen3-TTS 1.7B CustomVoice（v58）：`TTS_BACKEND="qwen"`、默认 `SPEAKER="Vivian"`。**
     需要按内容换音色时写 `SPEAKER_MAP`（chunk → speaker），风格写 `INSTRUCT` /
-    `INSTRUCT_MAP`；9 个预置音色见 `voices/qwen_*/`。Qwen 自然语速约 4.0–4.7 字/秒，
-    必须按章用 `TEMPO_MAP` 拉回目标 cps（本片 1.26–1.45），不要用 Vox 的 seed 筛选、
-    `tts_probe.py`、`pitch_tune.py` 那套流程。旧项目要回 Vox 链路显式写
+    `INSTRUCT_MAP`；9 个预置音色见 `voices/qwen_*/`。Qwen 自然语速约 3.1–5.7 字/秒
+    （多数 4.0–4.7），必须按章用 `TEMPO_MAP` 拉回目标 cps；Qwen 也需要整段 seed 候选
+    （`qwen_regen.py` + `score_cand.py`，按 clean 后三关挑，v59–v60），短样 `tts_probe.py`
+    对 Qwen 只作参考，`pitch_tune.py` 只在三关余几 Hz 时用。旧项目要回 Vox 链路显式写
     `TTS_BACKEND="voxcpm"`。生成跑 `cuda:0`，没有 flash-attn 时本机约 15x RTF，默认
     `--max-rtf 25`；机器变快/变慢以 `--probe` 为准。
 
@@ -743,5 +744,38 @@
     chunk_2=23）才可复现。Qwen 模式的 f0 门禁自动放宽（`check_voice` ±16%/35Hz、
     joint 相邻 15Hz/全片 35Hz、drift 章间 35Hz/单段 45Hz），LTAS/MFCC/cps 不放宽。
     Qwen 尾音可能正好收在最后一位，`tts_chunks.py` 会补 0.5s 尾部静音。
+
+143. **Qwen 首轮就用验证过的 INSTRUCT，不要自创“科技解说 / 语气笃定 / 揭秘感”（v60）。**
+    2026-12-25《营销工程师》实测：自创指令把五段 raw f0 推到 245–277Hz、LTAS 掉到
+    0.78–0.86，五段全部要重配；换回模板里的
+    `纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。` 后，raw f0 回到
+    242–251Hz。INSTRUCT 同时影响语速、f0 和 LTAS；**改指令前生成的所有候选/成品按旧风格
+    作废**，不能混进 `SEED_MAP`。首轮先只补 seed / 调 tempo；确需换风格，先决定、再整片生成，
+    不要生成到一半发现不对再换（旧候选白做）。`project_config.py` 已把这条默认指令写成
+    生效项，新项目不要把它改掉。
+
+144. **同一段连续两批（≤6 个候选）仍不过，停止抽种子，改文本 / 指令 / tempo（v60）。**
+    本片 chunk_1 连续补了 4 批、12 个整段候选，最后靠 seed25 + atempo 1.90 才过；如果第二批
+    后先检查“是不是句子太长/标点太多、要不要删 8–12 字、是否该提高 TEMPO_MAP”，至少省
+    8–10 分钟。补候选前先按三条硬条件筛：raw LTAS ≥0.90、raw f0 落在目标带（看 final 会
+    被 atempo 推高，不只看 raw）、raw 时长能在目标章长内被 atempo 消化；**不要只追单点 f0**。
+    这是软预算：超过两批仍无候选，先换策略，不要用“再抽一个 seed 就好”拖时间。
+
+145. **Qwen 的 f0/LTAS 以 `clean_audio` 后为准；atempo 对读数非单调，`tempo_sweep` 不能替代
+     `clean + check_voice`（v60）。** 本片 chunk4 seed22 的成品 f0：atempo 1.22→266.3Hz、
+     1.24→260.2Hz、1.25→267.8Hz；chunk1 seed25：1.80→235.2Hz、1.90→240.0Hz。`tempo_sweep`
+     预测 chunk0 1.34→261.7Hz，实际 clean 后是 271.0Hz（它不裁停顿）。所以 sweep 只用来选
+     候选区间，最终必须：改 `TEMPO_MAP` → `clean_audio.py` → 三关。`pitch_tune.py` 只在
+     三关余几 Hz 时做；它的 MFCC/频谱质心/时长护栏一 FAIL 就换候选或调 tempo，不要绕过护栏
+     （本片 0.86% 的微调也被质心 +145Hz 拦下）。不要为了躲测量窗口去改 atempo，再跑一轮 sweep。
+
+146. **`check_sync` 只报“章节首拍慢、下一拍切点晚”时，先比 ASR 原生边界，别继续 `fix_sync`；
+     用 `restore_asr_cuts.py --chunks N --apply` 恢复后再按 CJK cps 调 tempo（v60）。**
+     本片 chunk3 的 03_01 起音很轻，`build_audio_cont` 的吸附把它从 ASR 的 4.78s 推到 5.73s：
+     03_00 从 17 字/4.78s（3.56 字/秒）变成 17 字/5.73s（2.97），03_01 的开头被上一拍吃掉；
+     `check_cuts` 看不出，`fix_sync --fix` 也修不动（前面没有更早开口）。恢复 true ASR 边界
+     `0/4.78/7.72/…` 后 03_00 与 03_01 的 cps 分别回到 3.56/3.40；若仍 <3.4，删首拍的字或
+     提高该 chunk 的 atempo（本片 1.63→1.82），不要把切点挪进句子中间凑 cps。
+     注意 `check_sync` 只数汉字和数字读法，不数标点；短句多的首拍更容易被误判成“图赖着”。
 
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

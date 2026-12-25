@@ -189,3 +189,13 @@
 | **PowerShell 日志满屏乱码，以为渲染挂了，杀掉正常渲染（v50）** | Python 写 stdout 是 UTF-8，PowerShell 5 `Get-Content` 默认按本地代码页解；日志文件本身没坏 | `Get-Content -Encoding UTF8 out\render.log`，命令前设 `$env:PYTHONIOENCODING="utf-8"` 和 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`；看输出文件 mtime/大小/进程判断，别凭乱码杀渲染；或像本片 `_launch_render.py` 用 Python 设 env 启 render（environment.md） |
 | 一个 chunk 50 秒以上，段内自己就漂 | 50 秒 ≈ 两章，VoxCPM2 段内会缓慢漂 | 把 `GROUPS` 拆成"一场景一段"（本片可拆成 5 段），再用 `--post --target auto` 逐段贴近 |
 | 白渲一整片（3.4 分钟） | 音频还改着就开渲 | **`check_voice` + `check_voice_joint` + `check_voice_drift` 三个都 PASS 才渲** |
+
+## v60 补充：Qwen 音色返工与切点吸附（2026-12-25 营销工程师）
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 首轮五段 Qwen 全偏高、LTAS 0.78–0.86，同一片重配后立刻回到 0.91–0.98 | 首轮自创了“科技解说/语气笃定/揭秘感”的 INSTRUCT；它改的是声音参数 | 用模板默认的“纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。”；`project_config.py` 已默认生效。换指令前生成的所有候选作废 |
+| 同一段补了 3–4 批 seed 还是不过；每批 3–4 分钟 | 只在追单点 f0，没有先检查 LTAS / 时长 / atempo；没有停止线 | 一段最多两批（≤6 个候选）；先筛 raw LTAS ≥0.90、raw f0 与目标带、raw 时长能进章长；仍不过就删字 / 调 tempo / 换段。规则 143–144 |
+| `tempo_sweep` 报 261.7Hz，clean 后却是 271.0Hz | sweep 不裁停顿，Qwen 的 atempo 对 f0/LTAS 还非单调 | 只拿 sweep 选区间；交付以 `clean_audio → check_voice` 为准。chunk4 seed22：1.22/1.24/1.25 → 266.3/260.2/267.8Hz。规则 145 |
+| `check_sync` 说章节首拍 2.97 字/秒，但 `check_cuts` 是 PASS；`fix_sync --fix` 说“没有更早开口” | 下一拍开头轻声起音，被 `build_audio_cont` 的吸附从 ASR 4.78s 推到 5.73s；上一拍多占 1s、下一拍开头被吃 | 先对比 `audio/asr_times.json` 与 timeline；用 `python restore_asr_cuts.py --chunks 3 --apply` 恢复 ASR 原生边界，再复跑 `check_cuts → check_sync`。若仍 <3.4，删首拍字或提高该 chunk 的 atempo（本片 1.63→1.82）。规则 146 |
+| 补种时 `pitch_tune` 只改 0.9%–3%，仍被“质心 Δ”拒绝 | Qwen 预置音色的残余高音不只是 f0，保留共振峰的微调也会动质心；护栏是保护，不是 bug | 不要在 Qwen 上把 pitch_tune 当收尾；改 atempo、换邻段 seed、或重配。只有三关余几 Hz 且护栏通过才用。规则 145 |

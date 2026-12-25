@@ -7,7 +7,7 @@
 
 **重拷脚本时排除 `project_config.py`**：项目里那份带着本片的 `GROUPS` / `TEMPO_MAP` / `VOICE`，
 被模板覆盖后 `check_voice` 的 cps 会翻倍、`check_voice_joint` 的 atempo 全变 1.000，而且**不报错**。
-升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些。
+升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / restore_asr_cuts / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些；新增的 `restore_asr_cuts.py` 属于 v60 的切点修复工具。
 
 ## 先看这几个（v38 新增，v39 加 voice_plan，v40 加 tempo_sweep / pre_render，v56 加 tts_probe / pitch_tune）
 
@@ -66,6 +66,8 @@
   `script_data.py` 文件哈希）。`--check` 只校验不写；只改 `img/big/sub/layout` 不触发。
   确认改 `text` 后，删受影响 wav/raw → 重跑本脚本。
 - `scripts/tts_chunks.py` — 长段配音；默认 Qwen3-TTS 1.7B CustomVoice（`TTS_BACKEND="qwen"`、默认 Vivian、`SPEAKER_MAP`/`INSTRUCT` 可按章切换），`TTS_BACKEND="voxcpm"` 回旧 VoxCPM2/q1 链路；自动按 `voice.json`/`TEMPO_MAP` 调速，Qwen 尾部补 0.5s 静音。
+- `scripts/qwen_regen.py` — **v59 起 Qwen 单段补配**：`python qwen_regen.py <seed> <chunk>`，写 `audio/cand/qwen_chunkN_seedS.wav`；一次可用 2–3 个进程并行跑不同 seed（16G 卡同时最多 3 个模型）。它只生成 raw 候选；clean / atempo 后的三关读数才是交付依据。
+- `scripts/score_cand.py` — **v59 起 Qwen 候选打分**：`python score_cand.py "audio/cand/qwen_chunkN_seed*.wav"` 打 f0、段内漂移、LTAS、MFCC；先筛 LTAS≥0.90、f0 在目标带、raw 时长能进章长，再决定是否 clean 复核。不要只按单个 f0 选。
   **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
   **v34 起每段写完打「整段 f0 / 前 20s / 段内 10s 极差 / 窗曲线」**，并跟已出的段比（>12Hz 直接 FAIL）；
   FAIL 时给出带 `--post --target <上一段 f0>` 的 regen 命令。
@@ -141,6 +143,11 @@
   8.2 字/秒），`check_cuts` 判不出来（那点确实在静音里），这个脚本专治这一种。
   它治的是 `check_cuts.py` 看不见的那一类：切点确实落在静音里，但那口静音是**句中的**。
   `--speak 7.2 3.4` 可调阈值。**`check_cuts --fix` 之后必须再跑一次它。**
+- `scripts/restore_asr_cuts.py` — **v60 恢复某一章的 ASR 原生边界**：当 `check_sync` 只报
+  “章节首拍慢、下一拍切点晚”，而 `fix_sync --fix` 说“没有更早开口”时用。它按 `GROUPS`
+  找到每一章的第一拍起点，把整章拍点退回 `audio/asr_times.json` 的 `times`（ASR 边界本来
+  就在上一句收尾/下一句开口之间）。默认只预览，`--chunks 3 --apply` 写回 `out/timeline.json`；
+  写回后必须复跑 `check_cuts → check_sync → check_all --phase pre_render`。它不重配、不重跑 ASR。
 - `scripts/build_audio_utils.py` — 垫乐、音效、混音、SRT、解说稿。
 - `scripts/build_audio_cont.py` — 连续音频 + 分轨 + `timeline.json`；切点吸附到开口。
   **v41：全局吸附后再把每组首拍钉回 `offsets[gi]`**（首句轻声起音被漏检时，章节标签不会晚 1.65s）。
@@ -237,7 +244,7 @@
 - `scripts/qa_video.py` — CFR/解码/帧差/响度检查。
 - `scripts/check_audio.py` — 声音门禁：开头瞬态/爆音/长停顿/切点对齐/响度。
 - `scripts/contact_sheet.py` — 按镜头抽帧拼成 `配图对照.png`，人工核对配图。
-- `scripts/project_config.py` — 共享 `EXCLUDE`，可选 `TEMPO` / `TEMPO_MAP`（逐段 atempo）/ `VOICE`；配音还有 `TTS_BACKEND`、`SPEAKER`、`SPEAKER_MAP`、`INSTRUCT`、`INSTRUCT_MAP`、`SEED_MAP`、`QWEN_MODEL`。
+- `scripts/project_config.py` — 共享 `EXCLUDE`，可选 `TEMPO` / `TEMPO_MAP`（逐段 atempo）/ `VOICE`；配音还有 `TTS_BACKEND`、`SPEAKER`、`SPEAKER_MAP`、`INSTRUCT`、`INSTRUCT_MAP`、`SEED_MAP`、`QWEN_MODEL`。**v60 起默认直接启用已验证的 Qwen `INSTRUCT`（纪录片解说、语气克制）**；新项目首轮不要自创“科技解说/笃定/揭秘感”，否则 f0/LTAS 要整片重来。
 - `scripts/ffmpeg_path.py` — 自动定位 ffmpeg/ffprobe（避开 WSL 下 `%USERNAME%` 乱码）。
 
 环境变量：`FFMPEG`、`FFPROBE`、`FONT_BOLD`、`FONT_MED`、`ASSET_DIR`（或 `render.py --assets <dir>`；WSL 不会自动透传任意环境变量，除非写进 `WSLENV`）、`VOICE`、`TEMPO`、`PROMPT_WAV`、`REFERENCE_WAV`、`PROMPT_TEXT`、`VOX_MODEL`、`VOX_STEPS`、`VOX_SEED`、`VOX_CFG`、`VIDEO_BRAND`、`VIDEO_TITLE`、`VIDEO_SUBTITLE`、`VIDEO_KICKER`、`VIDEO_CREDIT`、`VIDEO_END_*`、`VIDEO_SOURCE`、`VIDEO_TITLE_GHOST`、`VIDEO_DATA_SOURCE`、`VIDEO_OUT`、`SOURCE_VIDEO`（参考视频路径，优先于 `script_data.VIDEO_SRC`）。
