@@ -1109,3 +1109,31 @@ ASR 55 秒、对齐/门禁/封面/对照图约 5 分钟；**50 分钟左右都�
 - `rules.md`：规则 143–146；`scripts.md` / `troubleshooting.md` / `pitfalls.md` 同步。
 - 新项目验收：`check_all --all` 17 PASS；本片旧音与候选留在 `audio/take1_highf0/` 与
   `audio/cand/` 供复盘，不参与成片。
+
+## v61：关键证据说明能用图，尽量用图
+
+2026-12-25《权威机构翻车！爱因斯坦这张著名照片，被三支钢笔和一块手表打脸了》
+（`work/2026-12-25_einstein-godel`）。首版 q1 参考配音成片 2:17.3 / 26 拍 / 17 PASS，
+用户看完指出：「1 分钟左右时用的是文字，哪里为啥不用图片？文字说服力差」。
+
+**被否的原因**：02_02（57.76–63.84s）是 `compare` 纯文字面板，用「AIP 流传版 / IAS 官网版」
+两列文字复述三处左右差异；02_01 / 02_03 是卡通示意图，03_01 是 `kpi` 文字数字卡。
+而项目里明明有 `img01.png`（IAS 官网版）与 `img02.png`（AIP 流传版）两张实拍原照，
+把对应部位裁出来并排放大就能一眼验真，文字转述反而削弱了证据。
+
+**这一轮改了什么**
+
+- 从两张实拍原照裁出三处局部 + 一张两版全景总览，红圈标出哥德尔胸袋钢笔、爱因斯坦衬衫口袋钢笔、手表：
+  `ev_pen_godel.png` / `ev_pen_einstein.png` / `ev_watch.png` / `ev_three.png`。
+- 02_01–02_05、03_01 的 `layout` 全改为 `card` / `hook` 配实拍证据图；口播、字幕、时间轴、配音全不动，
+  走 `patch_timeline.py` 同步后重渲（0.7 分钟）。
+- 顺手修 02_05 字幕末尾「么」的孤立换行；证据图左右安全边距从 48px 加到 100px，
+  避免 `card`/`hook` 轻微推近裁掉标题首字。
+- 清晰图片 77% → 88%，纯文字对照/数字卡清零，`check_all --all` 17 PASS / 0 FAIL。
+
+**落地**
+
+- `scripts/evidence_compare.py`：通用证据对照图工具（局部放大 + 全景总览两种模式，默认 100px 安全边距）。
+- `scripts/check_visual_mix.py`：对 `compare` / `kpi` 文字面板给 WARN（规则 147）。
+- `SKILL.md` 铁律 8、开工清单 5、症状表；`rules.md` 规则 147；`visual.md` v61 小节；
+  `pitfalls.md` / `gates.md` / `scripts.md` / `troubleshooting.md` 同步。

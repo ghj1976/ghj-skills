@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian，可按内容换音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian，可按内容换音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -51,7 +51,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 5. **长段 TTS 不切句，按场景拆段**：2–7 段、每段约 25–40 秒；一场景一段不算切句，ASR 只用来定时间（规则 1、112）。
 6. **三个音色门禁都 PASS 才渲整片**：`check_voice` / `check_voice_joint` / `check_voice_drift`（v27/v34）。
 7. **切点 = 下一句开口**；`check_cuts --fix` 之后先 `check_sync`，再跑 `check_all --phase pre_render` 锁定音色/音频/画面，然后再渲（规则 2/62，v28；v40）。
-8. **图多字少**：清晰图镜头 ≥60%、`text` ≤8%；观众只看"这一秒画面里有没有事在发生"（规则 46）。
+8. **图多字少，关键证据用图**：清晰图镜头 ≥60%、`text` ≤8%；观众只看"这一秒画面里有没有事在发生"（规则 46）。**能用实拍图一眼验真的差异，绝不用 `compare` / `kpi` 文字面板复述**——裁对应局部并排放大 + 红圈标注，解释交给口播/字幕（规则 147）。
 9. **只改画面不重配**：`OVERRIDE` 冻 `text`，或 `patch_timeline.py` 同步 `img/layout/clip`（规则 42，v33）。
 10. **讲清楚比讲全更值时间**：砍支线、砍案例数、砍行话、**外来典故先交底**（一磅肉要说出《威尼斯商人》的剧情）；"听懂了"才算过（规则 13/90/93–95/120）。
 11. **开场是钩子，不是背景片**：0–3 秒先把反差砸下来，3.15 亿方这类规模后移；开场 >20s 警告、>26s 判 FAIL；压短后章长差 >1.8 就先砍最长章（规则 114）。
@@ -103,7 +103,8 @@ Qwen 先整段跑一版五段（`project_config.py` 已默认启用验证过的�
    `check_voice` 后只补 LTAS<0.90、段内漂移>40Hz 或相邻 f0>15Hz 的段。补种用
    `qwen_regen.py` 不同 seed 并行，再用 `score_cand.py` 打分；先筛 raw LTAS≥0.90、
    raw 时长能进章长；**一段连续两批（≤6 个候选）仍不过，停止抽签，改文本/指令/tempo**。
-5. **版式提前守**：不用 `list` / `layers`；`full` 只配 1.42:1 的 `*_tall`；相邻别同版式；
+5. **版式提前守**：不用 `list` / `layers`；关键证据别用 `compare` / `kpi` 文字复述，有对照原图先用
+   `evidence_compare.py` 裁局部放大；`full` 只配 1.42:1 的 `*_tall`；相邻别同版式；
    16:9 原图一律 `card`。
 6. **公式只用常见符号**：`= × % →` 可以；`⁻¹`、`²`、`㎡` 等上标先测，渲后抽帧看有没有豆腐块。
 7. **sub 显式换行**：每行 ≤14 字，别让“里 / 的 / 了”单独一行；只改
@@ -179,6 +180,7 @@ work/<创建日>_<slug>/
 | Vox 音高不稳 / 不想整段一段段抽 seed | 先 `tts_probe.py --chunks all --seeds ...` 用短样筛 2 个 seed，再 `regen_chunk2.py --post --stop-on-pass` | audio.md「v56 的短样预筛」；规则 137 |
 | 只改画面字段 TTS 却退出 4 / 音高调好后改 tempo 又被打回（v57） | 冻结锁只认口播文本；`clean_audio` 会覆盖 `pitch_tune`，所以先定 `TEMPO_MAP` 与章长，最后才 pitch_tune | audio.md「v57」；规则 139 |
 | 百分比条形图 15% 看起来像 90%（v57） | 行标签含 `%` 时 `bars.max` 固定 100，不取样本最大值 | visual.md「百分比条形图」；规则 140 |
+| 关键证据（左右反没反、位置差在哪）用了文字说服力差（v61） | `compare` / `kpi` 面板把实拍能验真的事写成文字列表 | `evidence_compare.py` 裁两版局部并排放大 + 红圈；`patch_timeline.py` 只换画面；visual.md「v61」；规则 147 |
 | 渲完才发现音色漂移 / 切点修完音色变了 | `check_all.py --phase pre_render` | gates.md（v40 规则 107） |
 | 显示不全 / 卡顿 / 冻结 / 断音 | `qa_video.py` | visual.md、troubleshooting.md |
 | 工作区找不到最新那条 | `organize_workspace.py` | workflow.md 工作目录规范 |
@@ -194,11 +196,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–146（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–147（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v60 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v61 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

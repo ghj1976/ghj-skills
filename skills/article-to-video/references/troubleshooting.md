@@ -199,3 +199,12 @@
 | `tempo_sweep` 报 261.7Hz，clean 后却是 271.0Hz | sweep 不裁停顿，Qwen 的 atempo 对 f0/LTAS 还非单调 | 只拿 sweep 选区间；交付以 `clean_audio → check_voice` 为准。chunk4 seed22：1.22/1.24/1.25 → 266.3/260.2/267.8Hz。规则 145 |
 | `check_sync` 说章节首拍 2.97 字/秒，但 `check_cuts` 是 PASS；`fix_sync --fix` 说“没有更早开口” | 下一拍开头轻声起音，被 `build_audio_cont` 的吸附从 ASR 4.78s 推到 5.73s；上一拍多占 1s、下一拍开头被吃 | 先对比 `audio/asr_times.json` 与 timeline；用 `python restore_asr_cuts.py --chunks 3 --apply` 恢复 ASR 原生边界，再复跑 `check_cuts → check_sync`。若仍 <3.4，删首拍字或提高该 chunk 的 atempo（本片 1.63→1.82）。规则 146 |
 | 补种时 `pitch_tune` 只改 0.9%–3%，仍被“质心 Δ”拒绝 | Qwen 预置音色的残余高音不只是 f0，保留共振峰的微调也会动质心；护栏是保护，不是 bug | 不要在 Qwen 上把 pitch_tune 当收尾；改 atempo、换邻段 seed、或重配。只有三关余几 Hz 且护栏通过才用。规则 145 |
+
+## v61 补充：关键证据用文字说服力差（2026-12-25 爱因斯坦合影）
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 「1 分钟左右用的是文字，文字说服力差」：02_02 把两版照片的三处左右差异写成 `compare` 列表 | 实拍能一眼验真的差异被当成信息转述；明明有 `img01`/`img02` 两版实拍原照却没裁局部 | 用 `evidence_compare.py` 从两版原照裁对应局部并排放大 + 红圈，多线索补一张全景总览；画面只留「A 版 / B 版」标签与大字钩子，解释交给口播/字幕。规则 147、visual.md「v61」 |
+| 证据图里标题首字被裁（「三处独立线索」成了「处独立线索」） | `card`/`hook` 有约 1.05–1.08 倍轻微推近，图左右只留 48px 边距 | 证据图左右留 ≥100px 安全边距（`evidence_compare.py --margin 100` 默认）；重渲后抽帧确认标题完整 |
+| 红圈很大但物件仍不明显 | 圈半径 34（相对裁块）过大，物件只是圈内一个小点 | 收紧到 22–24 并微调圆心对准物件，每改一次都 `ViewImage` 核对 |
+| 改完证据图要不要重配音 | 只改 `img/layout`，口播与时间轴未动 | `patch_timeline.py` 同步画面字段 → `render.py parallel 6` → `check_all --all`；不要重跑 `build_audio_cont.py` |

@@ -224,6 +224,20 @@ def main():
             warns.append(f"{b['id']} full 卡的图宽高比 {ar:.2f}（要求 ≈{a.full_aspect:.2f}）："
                          f"16:9 进 full 只是上下留黑边，先裁成 1.42:1 的 *_tall")
 
+    # 7) 关键证据能用图，尽量用图（v61，规则 147）
+    #    观众反馈「1 分钟处用文字说服力差」：把「A 版在左/B 版在右」写成 compare 列表、
+    #    把「三件怪事」写成 kpi 数字卡，不如直接把两张实拍原照的对应局部裁出来并排放大。
+    #    设 WARN 不设 FAIL：没有原照、或抽象概念确实需要面板时仍可用，但要在 README 说明。
+    evidence_panels = [b for b in beats if b["layout"] in ("compare", "kpi")]
+    if evidence_panels:
+        warns.append(
+            "这些镜头用 compare/kpi 文字面板复述证据："
+            + "、".join(f"{b['id']}({b['layout']})" for b in evidence_panels[:8])
+            + "——关键证据能用图尽量用图（规则 147）：用 scripts/evidence_compare.py "
+              "从两张原照裁对应局部并排放大 + 红圈标注，文字只留标签与大字钩子。"
+              "确无实拍原照需保留面板时，在 README 说明理由"
+        )
+
     return report(fails, warns, ok=not fails)
 
 

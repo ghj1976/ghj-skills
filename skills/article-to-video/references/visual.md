@@ -689,3 +689,45 @@ python crop_panels.py assets/img01.png
    结尾、章末问句、带问号的句子优先手动断。
 6. **只改画面/字幕用 `patch_timeline.py`**。它只同步 `img/layout/sub/big/extras`，
    时间轴不动、不重配；改完直接 `render.py parallel 6`，再跑 `check_visual_mix` 与 `check_all --all`。
+
+## v61：关键证据说明能用图，尽量用图
+
+**触发原话**：「是这个视频的 1 分钟左右时，用的是文字，哪里为啥不用图片？文字说服力差」。
+
+2026-12-25《爱因斯坦与哥德尔合影》片里，三处线索是「哥德尔胸袋钢笔 / 爱因斯坦衬衫口袋钢笔 /
+手表」在两版照片里左右全反。首版 02_02（57.76–63.84s，正好 1 分钟处）用 `compare` 面板写
+「AIP 流传版：三处都正常 / IAS 官网版：三处全反了」三条文字，02_01/02_03 用卡通示意图，
+03_01 用 `kpi` 数字卡列「一件女式夹克 / 一件定制衬衫 / 一只右手手表」。证据越硬，文字转述越亏：
+观众要的是**亲眼看到反了**，不是读别人总结的「反了」。
+
+**标准做法（三步）**
+
+1. **先确认两版原照的对应关系**：看全图，记下同一物件在两版里的像素坐标。镜像版要按
+   `x_b ≈ A - k·x_a` 估算再裁，裁完立刻 `ViewImage` 核对红圈确实落在物件上。
+2. **裁局部做并排放大对照**：每处线索一张，左右各放一版裁块（放大到约 500×500），
+   红圈只圈物件本身，顶部只留「A 版 / B 版」标签 + 一行小标题，不写解释句。
+   多线索收束时再补一张两版全照并排、各画多个红圈的总览图。
+   ```bash
+   python evidence_compare.py --a assets/img02.png --b assets/img01.png \
+       --box-a 330,230,440,340 --box-b 230,520,345,640 \
+       --circle-a 44,58,22 --circle-b 71,60,22 \
+       --title "线索二 · 爱因斯坦的衬衫口袋钢笔" \
+       --label-a "AIP 流传版" --label-b "IAS 官网版" --out assets/ev_pen_einstein.png
+   # 全景总览：--overview --crop-* 裁白边 + --marks-a / --marks-b 多组红圈
+   ```
+3. **只换画面，不重配音**：把 `script_data.py` 里对应 beat 的 `layout` 从 `compare` / `kpi`
+   改成 `card` / `hook`（交替避免连续同版式）、`img` 指向新证据图，去掉旧 `extras`，
+   然后 `patch_timeline.py` → `render.py parallel 6` → 抽帧检查 → `check_all.py --all`。
+   口播、字幕、`timeline.json` 的时间一个不动。
+
+**两个必踩的坑**
+
+- **安全边距 ≥100px**：`card` / `hook` 版式会对配图做约 1.05–1.08 倍轻微推近，证据图左右边距
+  只有 48px 时，标题首字会被裁掉（「三处独立线索」变成「处独立线索」）。`evidence_compare.py`
+  默认 `--margin 100`；别为了"图更大"调低。
+- **红圈先粗后细**：第一版圈半径过大（相对裁块 34）时物件只是圈内一个小点，收紧到 22–24
+  并微调圆心对准物件后，手机上才一眼看清；每改一次都 `ViewImage` 看，别盲调。
+
+**效果与门禁**：本片清晰图片镜头 20/26（77%）→ 23/26（88%），`compare` / `kpi` 清零，
+`check_visual_mix` + `check_text_gap` + `check_all --all` 17 PASS / 0 FAIL。`check_visual_mix`
+新增对 `compare` / `kpi` 的 WARN（规则 147），指向本工具；确无实拍原照时保留面板并在 README 说明。

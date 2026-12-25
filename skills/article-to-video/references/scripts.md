@@ -7,7 +7,7 @@
 
 **重拷脚本时排除 `project_config.py`**：项目里那份带着本片的 `GROUPS` / `TEMPO_MAP` / `VOICE`，
 被模板覆盖后 `check_voice` 的 cps 会翻倍、`check_voice_joint` 的 atempo 全变 1.000，而且**不报错**。
-升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / restore_asr_cuts / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些；新增的 `restore_asr_cuts.py` 属于 v60 的切点修复工具。
+升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / restore_asr_cuts / evidence_compare / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些；`restore_asr_cuts.py` 属于 v60 的切点修复工具，`evidence_compare.py` 属于 v61 的关键证据对照图工具。
 
 ## 先看这几个（v38 新增，v39 加 voice_plan，v40 加 tempo_sweep / pre_render，v56 加 tts_probe / pitch_tune）
 
@@ -218,10 +218,15 @@
 - `scripts/check_visual_mix.py` — **画面配比门禁（v12）**：清晰图镜头占比（≥60%）、`text` 占比（≤8%）、
   `list`/`layers` 是否清零、同版式是否连续、`full` 卡的图宽高比是不是 1.42；**v42 起对“用了 `.gif`
   却没有 `clip`”直接 FAIL**（PIL 只会取首帧）；**v51 起对“多格漫画/拼图整张入画、每格任一边
-  <300px”直接 FAIL**（按版式算每格实际显示尺寸，`--min-panel` 可调）；回答"这一版到底有多少画面、动没动"。
+  <300px”直接 FAIL**（按版式算每格实际显示尺寸，`--min-panel` 可调）；**v61 起对 `compare` /
+  `kpi` 文字面板复述证据给 WARN**（规则 147，指向 `evidence_compare.py`）；回答"这一版到底有多少画面、动没动"。
 - `scripts/crop_panels.py` — **多格漫画裁格（v51）**：检出横竖内部白缝（2×3 / 3×3 等），按格裁切、
   默认 2× LANCZOS + unsharp，输出 `assets/imgXX_p1..pN`；解决“六格整张进 poster 每格只剩
   285×253、手机上脸和动作看不清”。只裁图，不改 `script_data.py`；配 `check_visual_mix.py` 新门禁。
+- `scripts/evidence_compare.py` — **关键证据对照图（v61）**：从两张原照（如 AIP 流传版 / IAS 官网版）
+  裁出对应局部并排放大 + 红圈标注；局部模式 `--box-a/--box-b` + `--circle-a/--circle-b`，
+  全景总览模式 `--overview` + `--marks-a/--marks-b`；固定 1344×756、默认左右留 100px 安全边距
+  （避免 `card/hook` 推近裁掉标题首字）。替代 `compare` / `kpi` 文字面板；改画面走 `patch_timeline.py`。
 - `scripts/article_prep.py` — **文章地址 → 项目**：路径归一（`E:\` ↔ `/mnt/e/`、`%20`、全角引号、UNC）、
   图片解析并复制成 `assets/img01.png`、每张图的内容占比与 `card/poster/裁切` 建议、字数与时长预估、
   按章节的段落/图片/链接/数字摘要 → `out/article_digest.md`。
