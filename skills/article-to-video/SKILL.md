@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian，可按内容换音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian，可按内容换音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -27,7 +27,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | 阶段 | 做什么 | 读这份 | 出门门禁 |
 |---|---|---|---|
 | 开工 | 建 `work/<创建日>_<slug>/`、落图、字数→时长预估 | [workflow.md](references/workflow.md) | `article_prep.py` |
-| 0 素材 | 图片映射、量空白边、参考视频镜头区间、事件帧 | [workflow.md](references/workflow.md) | `image_margins.py` / `video_sheet.py` |
+| 0 素材 | 图片映射、量空白边、参考视频镜头区间、事件帧；**整版信息图先裁局部** | [workflow.md](references/workflow.md) / [visual.md](references/visual.md) v62 | `image_margins.py` / `video_sheet.py` / `make_crops.py` |
 | **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子，定 6 拍开场；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) | `check_hooks.py` |
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
@@ -36,7 +36,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | 3 音频 | 连续 `narration.wav`、垫乐/音效/混音 | [audio.md](references/audio.md) | `check_audio.py` |
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
-| 5 渲染 | 版式、配图、机位运动、封面 | [visual.md](references/visual.md) | `check_visual_mix` + `check_text_gap` |
+| 5 渲染 | 版式、配图、机位运动、封面；裁块边缘半行字目检 | [visual.md](references/visual.md) | `check_visual_mix` + `check_text_gap` + 抽帧 |
 | 6 交付 | 发布文案、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all` |
 
 顺序是有代价教训的：**结构卡定稿前不配音，音频定稿前不渲整片**（v34 白渲 3.4 分钟）。
@@ -60,6 +60,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 14. **TTS 前先把门禁跑满并上锁**：`mock_timeline.py` → `check_all --phase pre` → `freeze_script.py`；≤5 段一次跑完（`--stop-on-fail` 只给 ≥6 段）；章级音色只量说话段，末拍不得带 `TAIL`（规则 132–135，v52）。
 15. **整帧位置固定，不按拍重置推近（v53）**：每拍 2–5% 整帧推近再弹回，会让每次切镜“跳一下”，同一张图连拍最明显；卡片窗口固定，卡片内配图的慢速机位按全局时间连续，光扫按 8 秒全片周期（规则 136）。
 16. **音高无法在生成前写死，但可以提前筛、残差小修**：整段重配前先 `tts_probe.py` 用每段开头约 10 秒短样筛 seed；整段后只差几 Hz 的残差用 `pitch_tune.py` 做保留共振峰的 ±4% 微调，不要为它重配整段，也不要用普通变调硬拉（规则 137–138，v56）。
+17. **配图是信息密集整版图，就按话术裁局部再用**：一张图裁 4–6 块供多拍复用，`make_crops.py` + `crops.json`；裁完必须过"边缘半行字"目检（`preview` 抽帧 + 成片抽帧 + `--sheet`），`diptych` 两块同时收窄；只改画面不重配（规则 148–150，v62）。
 
 ## 开工
 
@@ -105,7 +106,7 @@ Qwen 先整段跑一版五段（`project_config.py` 已默认启用验证过的�
    raw 时长能进章长；**一段连续两批（≤6 个候选）仍不过，停止抽签，改文本/指令/tempo**。
 5. **版式提前守**：不用 `list` / `layers`；关键证据别用 `compare` / `kpi` 文字复述，有对照原图先用
    `evidence_compare.py` 裁局部放大；`full` 只配 1.42:1 的 `*_tall`；相邻别同版式；
-   16:9 原图一律 `card`。
+   16:9 原图一律 `card`。**整版信息图先 `make_crops.py --init` 建 `crops.json`，逐块定坐标再写 beat**（规则 148）。
 6. **公式只用常见符号**：`= × % →` 可以；`⁻¹`、`²`、`㎡` 等上标先测，渲后抽帧看有没有豆腐块。
 7. **sub 显式换行**：每行 ≤14 字，别让“里 / 的 / 了”单独一行；只改
    `sub / big / extras / img / layout` 用 `patch_timeline.py`，不重配。
@@ -137,6 +138,7 @@ work/<创建日>_<slug>/
   audio/chunk_N.wav   # 长段配音（*_raw.wav 是 atempo 前）
   audio/probe/        # tts_probe.py 的 10 秒短样与 manifest（不是成片素材）
   assets/             # 图片与裁切衍生图
+  crops.json          # v62 信息密集图的局部裁切清单（make_crops.py 读它）
   clips/<beat_id>/    # 动态片段帧序列
   out/                # timeline.json / narration.wav / 成片 / 字幕 / 结构卡.md / 发布文案.md
   out/script_freeze.json  # freeze_script.py 写的口播文本锁（改 text 会被 tts_chunks 拦）
@@ -163,6 +165,9 @@ work/<创建日>_<slug>/
 | 信息多但只讲一部分 / 名单说不全 / 想让人暂停截图 | `check_flow.py`（table extras 非空）+ `check_visual_mix.py` | visual.md「表格版式：信息多、只讲一部分时用」 |
 | 文章里的 GIF 不动 / 声纳只显示首帧 | `check_visual_mix.py`（GIF 未走 clip 直接 FAIL） | visual.md「文章里的 GIF 是动画，不是图片」 |
 | 六格漫画 / 九宫格整张进画面，每格看不清（v51） | `crop_panels.py` 逐格裁开（2× 升采样）→ 单格进 poster/card；`check_visual_mix.py` 新门禁（每格 <300px FAIL） | visual.md「多格漫画」；规则 129 |
+| 配图是塞满文字/图标的整版信息图，整张看不清、突出不了重点（v62） | `make_crops.py --init` → `crops.json` 逐块定坐标 → `make_crops.py --sheet` 一次目检；只改 `img` 不重配 | visual.md「v62」；规则 148–150 |
+| 裁切边缘露出邻区半行字 / 并排对照接缝有半字（v62） | `render.py preview <t>` + 成片 `ffmpeg -ss <t>` 抽帧；`diptych` 左右两块同时往中间收窄；只重出裁块再 `render.py parallel 6` | visual.md「v62 两个必踩的坑」；规则 150 |
+| Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
 | 某个字听起来断了 / 尾音像被吃掉 | `check_audio_tails.py` | audio.md（v49：段尾裁切） |
 | 结尾或某一段突然变快 / 节奏和前面不一样 | `check_voice.py`（段间 cps 一致性） | audio.md、rules.md 规则 119（v43） |
@@ -196,11 +201,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–147（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–151（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v61 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v62 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

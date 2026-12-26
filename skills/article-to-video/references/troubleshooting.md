@@ -208,3 +208,14 @@
 | 证据图里标题首字被裁（「三处独立线索」成了「处独立线索」） | `card`/`hook` 有约 1.05–1.08 倍轻微推近，图左右只留 48px 边距 | 证据图左右留 ≥100px 安全边距（`evidence_compare.py --margin 100` 默认）；重渲后抽帧确认标题完整 |
 | 红圈很大但物件仍不明显 | 圈半径 34（相对裁块）过大，物件只是圈内一个小点 | 收紧到 22–24 并微调圆心对准物件，每改一次都 `ViewImage` 核对 |
 | 改完证据图要不要重配音 | 只改 `img/layout`，口播与时间轴未动 | `patch_timeline.py` 同步画面字段 → `render.py parallel 6` → `check_all --all`；不要重跑 `build_audio_cont.py` |
+
+## v62 补充：整版信息图裁局部与 Vox 音色收敛（2026-12-26 雷阿尔城机场）
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 配图是塞满文字/图标的整版信息图，整张进竖屏卡片看不清、话术重点被淹没 | 一屏 5–6 个信息模块同时抢注意力；放大整张只加像素不加细节、也不减模块 | `make_crops.py --init` 建 `crops.json`，按每拍口播逐块定坐标，`make_crops.py` 2× 升采样 + 轻锐化 → `assets/c01_bid.png` 等裁块；`script_data.py` 每拍引用裁块。本片 9 张 → 36 块。规则 148，`visual.md` v62 |
+| 想用 `crop_panels.py` 自动分格，结果把一句话从中间劈开 | 信息图模块自由排布、没有规则格线；`crop_panels` 靠横竖内部白缝分格，只适用于多格漫画/九宫格（规则 129） | 人工逐块定坐标，`crops.json` 里每块附一句"对应哪句口播"；脚本只做比例换算和升采样，不猜边界 |
+| 某张源图不是 16:9（如 1600×1029），按参考视图换算后裁歪；`full` 版式上下留黑边 | 统一审图视图默认 1080×608，是按 16:9 定的；`full` 只吃约 1.42:1 的图 | 画幅不同的源图写进 `prop_crops`，用 0–1 比例坐标；给 `full` 单独裁一份 `*_tall`；16:9 原图一律 `card`。规则 149 |
+| 裁块边缘露出邻区半行字，改了好几轮还有 | 整版图文字块贴得极近；只收并排对照的一边，另一边仍会带出邻区文字；`render.py preview` 不一定覆盖成片的所有版式 | `render.py preview <t>` + 成片 `ffmpeg -ss <t>` 两步抽帧；`make_crops.py --sheet` 一次看全裁块；`diptych` 左块 x1 与右块 x0 **成对**往中间退。规则 150 |
+| Vox（q1）5 段段间 f0 差 28Hz，想整片重配 | 首轮没先统一速度，也没定位到底哪几段偏离；为几 Hz 重配整段最亏 | 先 `TEMPO` 0.92→0.81 → `clean_audio` 后三关定位偏离段 → `regen_chunk2.py --chunks 0,1,3 --seeds ... --post --target 238 --stop-on-pass` 只补那几段 → 最后 `pitch_tune.py` 收 0.4Hz。`clean_audio` 会覆盖 pitch_tune，必须排在最后。规则 151、`audio.md` v62 |
+| 裁切微调了 6 轮，是不是要重配音/重对齐全片 | 裁块只是 `assets/` 衍生图，口播、字幕、时间轴没动 | 只跑 `make_crops.py` → `render.py parallel 6`（约 1 分钟）→ `check_all.py --all`；不要重建时间轴或重跑 `build_audio_cont.py` |

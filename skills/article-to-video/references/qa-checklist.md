@@ -177,6 +177,14 @@ print(np.abs(a-b).mean()/255)"
 - [ ] 一个需要“生长”的版式（`bars`/`list`/`flow`）口播时长 ≥4 秒；1 秒的镜头换成 `hook`/`text`。
 - [ ] 短标题过字符白名单：`python check_title.py --file out/发布文案.md` → 3/3 PASS（逗号换空格、`@` 换“叫/点名”、不写小数点、不用顿号/感叹号/括号）。
 
+## 裁切局部（v62，信息密集整版信息图）
+
+- [ ] `crops.json` 里每个裁块都写了"对应哪句口播"，`make_crops.py --sheet` 拼图一次看过全部裁块。
+- [ ] 抽帧看过**成片**（不只是 `render.py preview`）：裁块四边没有邻区半行字、没有切到图内标题首字；
+      `diptych` 接缝干净（左右两块是成对往中间收窄的，不是只改一边）。
+- [ ] `full` 版式配的是约 1.42:1 的 `*_tall`，16:9 原图一律 `card`；非 16:9 源图用了 `prop_crops` 比例坐标。
+- [ ] 裁切微调全程只重出 `assets/` 衍生图 + `render.py parallel 6`，没有重配音、没有重建时间轴。
+
 ## 动作类镜头（v10）
 
 - [ ] 动作帧体检跑过：`python action_scan.py --video <素材> --roi x:y:w:h --sheet out/scan`；

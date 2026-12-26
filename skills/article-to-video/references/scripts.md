@@ -7,7 +7,7 @@
 
 **重拷脚本时排除 `project_config.py`**：项目里那份带着本片的 `GROUPS` / `TEMPO_MAP` / `VOICE`，
 被模板覆盖后 `check_voice` 的 cps 会翻倍、`check_voice_joint` 的 atempo 全变 1.000，而且**不报错**。
-升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / restore_asr_cuts / evidence_compare / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些；`restore_asr_cuts.py` 属于 v60 的切点修复工具，`evidence_compare.py` 属于 v61 的关键证据对照图工具。
+升级脚本时只拷 `check_* / skill_common / build_* / make_* / fix_* / restore_asr_cuts / evidence_compare / render / tts_chunks / regen_chunk2 / voice_plan / tempo_sweep / tts_probe / pitch_tune` 这些；`restore_asr_cuts.py` 属于 v60 的切点修复工具，`evidence_compare.py` 属于 v61 的关键证据对照图工具，`make_crops.py` 属于 v62 的整版信息图局部裁切工具（读项目里的 `crops.json`，别用模板覆盖它）。
 
 ## 先看这几个（v38 新增，v39 加 voice_plan，v40 加 tempo_sweep / pre_render，v56 加 tts_probe / pitch_tune）
 
@@ -227,6 +227,13 @@
   裁出对应局部并排放大 + 红圈标注；局部模式 `--box-a/--box-b` + `--circle-a/--circle-b`，
   全景总览模式 `--overview` + `--marks-a/--marks-b`；固定 1344×756、默认左右留 100px 安全边距
   （避免 `card/hook` 推近裁掉标题首字）。替代 `compare` / `kpi` 文字面板；改画面走 `patch_timeline.py`。
+- `scripts/make_crops.py` — **整版信息图按话术裁局部（v62）**：读项目根目录 `crops.json`
+  （`--init` 生成模板，样例见 `scripts/templates/crops.json`），`crops` 用审图参考视图
+  （默认 1080×608）的绝对坐标按原图等比换算，`prop_crops` 给非 16:9 源图用 0–1 比例坐标；
+  每块 2× LANCZOS + UnsharpMask 后写 `assets/<name>.png`。`--only` 只重出指定块、
+  `--sheet` 拼一张带名字的缩略图一次目检、`--list` 只打印清单。它**不猜边界**（信息图没有
+  格线，`crop_panels.py` 会自动分格的那套不适用），坐标要人看着图逐块定。
+  裁完按规则 150 做 preview + 成片双抽帧目检；只改 `img` 不重配音。
 - `scripts/article_prep.py` — **文章地址 → 项目**：路径归一（`E:\` ↔ `/mnt/e/`、`%20`、全角引号、UNC）、
   图片解析并复制成 `assets/img01.png`、每张图的内容占比与 `card/poster/裁切` 建议、字数与时长预估、
   按章节的段落/图片/链接/数字摘要 → `out/article_digest.md`。

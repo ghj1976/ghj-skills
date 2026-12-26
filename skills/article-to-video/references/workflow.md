@@ -162,6 +162,12 @@ VoxCPM2 单段 `max_len=2000`，两场合并常到 300+ 字，长上下文会变
    **多格漫画 / 九宫格 / 多图拼版**：整张入画时每格只剩一两百像素（六格进 `poster` 每格
    285×253），先 `python crop_panels.py assets/img01.png` 逐格裁开、2× 升采样，再把每格按内容
    映射到 beat；`check_visual_mix.py` 会对“整张多格图且每格 <300px”判 FAIL（v51，规则 129）。
+   **整版信息图（一张图塞满文字/图标/标签/数字）**：这是另一种情况——没有格线，
+   `crop_panels.py` 会把句子劈开。先 `python make_crops.py --init` 建 `crops.json`，
+   逐张看图按每拍话术逐块定坐标，再 `python make_crops.py --sheet out/crops_sheet.png`
+   一次目检全部裁块；`script_data.py` 每拍引用对应裁块名。裁完按规则 150 做
+   `render.py preview <t>` + 成片抽帧，检查边缘半行字。详见 `visual.md` v62、规则 148–150。
+   这类裁块是 `assets/` 衍生图，后面反复微调都**不用重配音**。
 4. 检查尺寸/比例，排除重复图、无关截图。
 5. 选画幅：
    - **9:16，1080×1920**：手机优先、视频号、抖音。用户说“普通手机用户”“划走”时默认竖屏。

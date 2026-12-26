@@ -785,3 +785,35 @@ chunk3 补 3 个 seed、chunk0/chunk4 各补 3 个 seed。时间主要花在**�
 "chunk_3":24,"chunk_4":26}`；`TEMPO_MAP={"chunk_0":1.33,"chunk_1":1.90,"chunk_2":1.42,
 "chunk_3":1.82,"chunk_4":1.25}`；成品 f0 244.2/240.0/253.5/243.5/245.6Hz，
 cps 5.98/5.89/5.92/5.69/6.04，三关 PASS，章间极差 13.5Hz。
+
+## v62：回到 VoxCPM2 时，音色的收敛顺序（2026-12-26 雷阿尔城机场）
+
+本片用回内置参考音 `q1`（`TTS_BACKEND="voxcpm"`、`VOICE="q1"`），5 段一场景一段，
+`tts_preflight.sh --strict` + `tts_chunks.py --probe` 探针 RTF 1.9x，首轮约 4 分钟出齐。
+首轮 clean 后**段间 f0 差 28Hz、总时长偏短**；用下面四步收敛到极差 9.1Hz，
+没有整片重跑、也没有为几 Hz 重配整段（规则 137–139/151）。
+
+1. **先把速度定住，再谈音高。** `TEMPO` 从 0.92 统一到 0.81（q1 的自然语速约 6.6 字/秒，
+   0.81 后约 5.3，贴文案 5.8 字/秒预算），`clean_audio.py` 后重新量三关。
+   不要在音高没收敛时来回改 atempo——它改变裁首尾与测量窗口，读数会跟着动（规则 139/145）。
+2. **三关定位"哪几段"偏离，只补这几段。** `check_voice` / `check_voice_joint` /
+   `check_voice_drift --chunks` 一起看，本片是第 1/2/4 段（chunk 0/1/3）离群：
+   ```bash
+   python regen_chunk2.py --chunks 0,1,3 --seeds 20,21,23,24 --post --target 238 --stop-on-pass
+   python regen_chunk2.py --chunks 3 --seeds 25,26 --post --target 238 --stop-on-pass
+   ```
+   `--target` 贴**全片中位/参考音**，不要为了迁就偏高的段往上抬（规则 130）；
+   `--post` 用成品口径打分，`--stop-on-pass` 过一条就停，别把整列种子跑完（v50）。
+   第 1、2 段收敛到 237Hz 附近，第 4 段补两颗才下来。
+3. **只剩几 Hz 用 `pitch_tune.py` 收口，排在最后。** 三关还差 0.4Hz 的相邻音高差，
+   `python pitch_tune.py --chunks 2 --target 242.5` 做保留共振峰的微调即可；
+   **`clean_audio.py` 会覆盖它的产物**，所以必须等 TEMPO / 章长 / 补种全部定稿再跑（规则 139）。
+   之后重跑 `check_voice` / `joint` / `drift`，段间极差 9.1Hz、cps 5.25–5.76。
+4. **对齐、切点、渲前锁定照常。** `align_asr2.py` → `build_audio_cont.py` →
+   `check_cuts.py --fix`（本片修了 1 处晚半句的切点）→ `check_sync.py` →
+   `check_all.py --phase pre_render` → 才渲。音色和切点会互相影响读数，锁定是最后一道。
+
+**与 v60（Qwen）的区别**：Vox 有 `regen_chunk2 --post --target --stop-on-pass` 这条成熟链路，
+不需要 `qwen_regen.py` + `score_cand.py`；也没有 INSTRUCT 这个变量，
+首轮参数就是 `VOICE` / `TEMPO` / `SEED_MAP` 三项。共同的是**止损顺序**：
+先定速度文本 → clean 后三关 → 只补失败段 → 最后残差微调，护栏不过就换候选，不硬拉。
