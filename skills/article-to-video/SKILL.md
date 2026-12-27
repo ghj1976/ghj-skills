@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号三平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -37,7 +37,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
 | 5 渲染 | 版式、配图、机位运动、封面；裁块边缘半行字目检 | [visual.md](references/visual.md) | `check_visual_mix` + `check_text_gap` + 抽帧 |
-| 6 交付 | 发布文案、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all` |
+| 6 交付 | 发布文案（基础五项 + X 中文圈 / 订阅号 / 视频号三套分发）、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all`（含 `check_title` + `check_publish`） |
 
 顺序是有代价教训的：**结构卡定稿前不配音，音频定稿前不渲整片**（v34 白渲 3.4 分钟）。
 唯一可以晚做的是画面——只改 `img/layout` 时走 `patch_timeline.py`，不重配。
@@ -207,11 +207,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–152（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–153（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v63 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v64 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

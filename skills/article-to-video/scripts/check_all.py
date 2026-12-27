@@ -69,6 +69,8 @@ PHASES = [
     ]),
     ("final", [
         ("qa_video.py", []),
+        # v64：交付阶段查三平台发布文案（X 中文圈 / 订阅号 / 视频号）；老项目没这脚本或旧格式文案时自动 SKIP/PASS
+        ("check_publish.py", ["--file", "out/发布文案.md"]),
     ]),
 ]
 PHASE_NAMES = [name for name, _ in PHASES]
