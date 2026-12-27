@@ -38,8 +38,6 @@ from skill_common import (corr, cos, f0_median, f0_whole, load_script, load_wav,
 
 BASE = Path(__file__).resolve().parent
 AUD = BASE / "audio"
-VOICE = os.environ.get("VOICE", "qwen_vivian")
-
 script_data = load_script(BASE)
 
 try:
@@ -48,8 +46,11 @@ except ImportError:
     _pc = None
 _BACKEND = (os.environ.get("TTS_BACKEND")
             or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
-            or "qwen").lower()
+            or "voxcpm").lower()
 _QWEN = _BACKEND == "qwen"
+VOICE = (os.environ.get("VOICE")
+         or (getattr(_pc, "VOICE", None) if _pc else None)
+         or ("qwen_vivian" if _QWEN else "q1"))
 
 
 def tempo_warnings():

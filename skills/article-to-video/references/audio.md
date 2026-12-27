@@ -134,9 +134,45 @@ ASR 缓存位置：`audio/asr_cache.json`（含音频 SHA1、模型名、Whisper
 
 ## 阶段 2 — 配音
 
-### 当前默认：Qwen3-TTS 1.7B CustomVoice（GPU，本地）
+### 当前默认：VoxCPM2 + 内置参考音 q1（GPU 本地克隆，v63 起默认）
 
-`tts_chunks.py` 默认后端是 `qwen`：`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（Apache-2.0），
+`tts_chunks.py` 默认后端是 `voxcpm`（`openbmb/VoxCPM2`，本地 GPU），默认音色 **q1**
+（`voices/q1/prompt_ref.wav` + `reference_ref.wav` + `voice.json`，参考音基频中位数 238.6Hz）。
+脚手架 `cp scripts/*.py` 会把带 `TTS_BACKEND = "voxcpm"`、`VOICE = "q1"` 的 `project_config.py` 模板一起拷进项目；
+即使删掉 `project_config.py`，代码级默认也是 `voxcpm` + `q1`。
+
+`project_config.py` 里常用配置：
+
+```python
+TTS_BACKEND = "voxcpm"    # 默认；显式写 "qwen" 才走 Qwen3-TTS
+VOICE = "q1"              # 内置参考音；项目里放 audio/prompt_ref.wav 时以项目参考音优先
+GROUPS = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5)]  # 5 场以上建议一场景一段
+# TEMPO = 0.92            # 不写则用 voices/q1/voice.json 的 atempo=0.92；tts_chunks 与 clean_audio 同口径
+# SEED_MAP = {"chunk_0": 21, "chunk_1": 23}  # 首轮 clean 后按实测把可用种子固定下来
+```
+
+**q1 默认链路的音色收敛顺序（规则 151–152）**：
+
+1. `bash tts_preflight.sh --strict` → `python tts_chunks.py --probe`（Vox 默认 `--max-rtf 5`，干净环境约 1.2–2x RTF）。
+   同一块 16GB 卡上只跑一个 VoxCPM2 进程。
+2. ≤5 段一次跑完 `python tts_chunks.py`（`voice.json` 默认 `preferred_seed=22` 只是起点，seed→f0 随文本变）。
+3. `python clean_audio.py`（从 `*_raw.wav` 一次到位 atempo、裁首尾、压停顿）→ 跑音色三关
+   `check_voice.py` / `check_voice_joint.py` / `check_voice_drift.py --chunks`（Vox 默认判据：参考 ±8%、
+   段间极差 ≤18Hz、相邻 f0 差 ≤10Hz、LTAS ≥0.90、MFCC ≥0.985）。
+4. 只对偏离段补种：`python regen_chunk2.py --chunks 1,2 --seeds 20,21,23,24 --post --target 240 --stop-on-pass`
+   （`--post` 在候选上先跑 atempo+裁首尾再量 f0，`--target` 贴全片中位或参考音；把通过的种子写回 `SEED_MAP`）。
+   章长比 >1.8 时用 `TEMPO_MAP` 微调个别段 atempo（不要为语速重配文案），改完必须重跑 `clean_audio` + 三关。
+5. 只剩几 Hz 残差时最后做 `python pitch_tune.py --targets 0=248.8,3=242.0`（rubberband `formant=preserved`，
+   单次偏移 ≤4%，且受质心 Δ≤60Hz / 时长 Δ≤0.15s 护栏约束，-1.5% 以内更容易过质心护栏）。
+   **注意：`clean_audio.py` 每次重跑都会用 `*_raw.wav` 覆盖 `pitch_tune` 的成品，所以 pitch_tune 之后绝不再跑 clean_audio。**
+6. `check_all.py --phase pre_render` 全 PASS 后再渲染。
+
+用户说「使用参考音配音 / 用参考音」时走的就是这条 VoxCPM2 + q1（或用户指定参考音文件）链路。
+
+### 备用链路：Qwen3-TTS 1.7B CustomVoice（GPU，本地；需显式 TTS_BACKEND="qwen"）
+
+在 `project_config.py` 写 `TTS_BACKEND = "qwen"` 时，`tts_chunks.py` 使用
+`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（Apache-2.0），Qwen 模式默认音色 **Vivian**（明亮、略带锐气的年轻女声）。模型约 4.5GB，装在
 默认音色 **Vivian**（明亮、略带锐气的年轻女声）。模型约 4.5GB，装在
 `<工作区>/models/Qwen3-TTS-12Hz-1.7B-CustomVoice/`；`QWEN_MODEL` 或
 `project_config.QWEN_MODEL` 可改路径。需要 Windows venv 里装 `qwen-tts`（`pip install -U qwen-tts`）
@@ -146,8 +182,8 @@ ASR 缓存位置：`audio/asr_cache.json`（含音频 SHA1、模型名、Whisper
 `project_config.py` 里控制音色与风格：
 
 ```python
-TTS_BACKEND = "qwen"                       # 默认；改 "voxcpm" 才回旧链路
-SPEAKER = "Vivian"                         # 默认音色
+TTS_BACKEND = "qwen"                       # 必须显式写才启用 Qwen（v63 起默认是 voxcpm+q1）
+SPEAKER = "Vivian"                         # Qwen 模式默认音色
 SPEAKER_MAP = {"chunk_3": "Serena"}        # 按章节内容换音色（优先于 SPEAKER）
 INSTRUCT = "纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。"
 INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}   # 按章调节风格
@@ -157,7 +193,7 @@ INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}   # 按章调节风格
 
 | speaker | 音色 | 适合内容 |
 |---|---|---|
-| **Vivian**（默认） | 明亮、略带锐气的年轻女声 | 科技、快讯、年轻化内容 |
+| **Vivian**（Qwen 模式默认） | 明亮、略带锐气的年轻女声 | 科技、快讯、年轻化内容 |
 | Serena | 温暖、柔和的年轻女声 | 故事、情感、悬念叙述 |
 | Uncle_Fu | 低沉醇厚的成熟男声 | 历史、解读、权威感内容 |
 | Dylan | 清晰自然的北京年轻男声 | 口语化、轻松内容 |
@@ -168,9 +204,8 @@ INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}   # 按章调节风格
 | Sohee | 温暖、情感丰富的韩国女声 | 韩文、情感内容 |
 
 音色由 `speaker` 固定，没有 VoxCPM 的 seed 抽签；`INSTRUCT` 会影响语速和情绪，改完要实测 cps。
-`check_voice.py` 默认拿 `voices/qwen_vivian/prompt_ref.wav` 作参考；换音色后设
-`VOICE=qwen_serena` 或把 `SPEAKER_MAP` 用到的音色写进 `project_config.VOICE`。
-旧版 VoxCPM2 仍可通过 `TTS_BACKEND="voxcpm"` 使用。
+Qwen 模式下 `check_voice.py` 默认拿 `voices/qwen_vivian/prompt_ref.wav`（或 `project_config.VOICE` 指定的目录）作参考；
+换音色后设 `VOICE=qwen_serena` 或把用到的音色写进 `project_config.VOICE`。
 
 **Qwen 的实测口径（2026-12-23《阿波罗八号》返工）**：
 
@@ -188,7 +223,7 @@ INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}   # 按章调节风格
 - Qwen 有时把尾音正好收在最后一位；`tts_chunks.py` 已在每段尾部补 0.5s 静音，
   让 `clean_audio.py` 留出 0.25s 段尾余量（否则 `check_audio_tails` 必 FAIL）。
 
-有 VoxCPM2 就用。注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：
+VoxCPM2 核心 API 注意：实际安装的 CLI/API 可能比 GitHub README 旧，先看真实签名再传 `seed`（2.0.3 包不接受 `seed`，用 `torch.manual_seed`）。核心 API：
 
 ```python
 model.tts_model.build_prompt_cache(...)
@@ -204,7 +239,7 @@ model.tts_model.generate_with_prompt_cache(
 - 项目里放了 `audio/prompt_ref.wav` 时以项目为准（自定义音色优先）；也可用 `VOICE=<name>` 选 `voices/<name>`。
 - **换音色**：`python make_voice_ref.py --src ../../02/q1.mp4 --prompt 8.66,14.32 --ref 8.66,22.72 --transcribe` 先打印词级时间戳，挑好边界（落在词的起止，不切在字中间）后去掉 `--transcribe` 重跑，会生成 `voices/<name>/`（含 `voice.json`）。
 - **参考音频带 BGM 时必须先去噪**：`make_voice_ref.py` 已内置 ZIP-Enhancer；直接拿带伴奏的原片克隆，会把底噪和音乐一起学走。
-- **验收音色**：`python check_voice.py` —— 每段基频落在参考 ±18% 内、段间极差 ≤30Hz、与参考的 LTAS 相关 ≥0.90、语速 4.5–6.5 字/秒。听不出差别时就看这几个数；实测 q1 四段：基频 225–251Hz（参考 239Hz）、LTAS 0.978–0.990、语速 5.7–6.1。
+- **验收音色**：`python check_voice.py` —— Vox 模式默认判据为每段整段基频在参考 ±8% 内、段间极差 ≤18Hz（`check_voice_joint` 相邻段 f0 差 ≤10Hz）、与参考的 LTAS 相关 ≥0.90、MFCC ≥0.985、语速 4.0–7.5 字/秒且段间 cps 偏离中位 ≤12%（WARN）/18%（FAIL）。实测 q1 早期四段：基频 225–251Hz（参考 239Hz）、LTAS 0.978–0.990、语速 5.7–6.1。
 - **开跑第一件事：CPU 和 GPU 都看，`bash scripts/tts_preflight.sh --strict`。**
   GPU 侧看 `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`
   + `ps -eo etime,args | grep tts_chunks`；同一块 16GB 卡上跑两个 VoxCPM2，显存会顶到 15.6GB、

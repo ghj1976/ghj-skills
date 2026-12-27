@@ -8,7 +8,7 @@ build_audio_cont 按 −45dB 裁首尾静音时会把这段咔哒留下。段落
 处理只碰首尾和静音，不切任何语音；所有拼接点加 10ms 淡入淡出。
 
 用法：
-  python clean_audio.py                # 用 project_config.TEMPO / TEMPO_MAP（没有就用 1.0）
+  python clean_audio.py                # 用 project_config.TEMPO / TEMPO_MAP（没写 TEMPO 用 voice.json 的 atempo，默认 q1=0.92）
   python clean_audio.py --atempo 0.92 --max-pause 0.55
 
 TEMPO_MAP = {"chunk_0": 0.744, ...} 可以按段给 atempo：同一批生成里各段语速
@@ -121,11 +121,31 @@ def main():
     tempo_map = {}
     if tempo is None:
         try:
-            import project_config
-            tempo = getattr(project_config, "TEMPO", 1.0)
-            tempo_map = getattr(project_config, "TEMPO_MAP", {})
+            import project_config as pc
+            tempo = getattr(pc, "TEMPO", None)
+            tempo_map = getattr(pc, "TEMPO_MAP", None) or {}
         except ImportError:
-            tempo = 1.0
+            pc = None
+            tempo = None
+        if tempo is None:
+            # v63：与 tts_chunks.py 同口径——project_config 没写 TEMPO 时回落 voice.json 的 atempo
+            # （默认 Vox q1 为 0.92），避免 clean_audio 用 1.0 把生成阶段的减速效果抹掉。
+            import json
+            import os
+            backend = (os.environ.get("TTS_BACKEND")
+                       or (getattr(pc, "TTS_BACKEND", None) if pc else None)
+                       or "voxcpm").lower()
+            voice = (os.environ.get("VOICE")
+                     or (getattr(pc, "VOICE", None) if pc else None)
+                     or ("qwen_vivian" if backend == "qwen" else "q1"))
+            vj = BASE / "voices" / voice / "voice.json"
+            atempo = None
+            if vj.exists():
+                try:
+                    atempo = json.loads(vj.read_text(encoding="utf-8")).get("atempo")
+                except Exception:
+                    atempo = None
+            tempo = float(atempo) if atempo is not None else 1.0
 
     chunks = sorted(p for p in AUD.glob("chunk_*.wav") if not p.stem.endswith("_raw"))
     if not chunks:

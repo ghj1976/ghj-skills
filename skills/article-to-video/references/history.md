@@ -1171,3 +1171,31 @@ ASR 55 秒、对齐/门禁/封面/对照图约 5 分钟；**50 分钟左右都�
 - `visual.md` v62 小节、`audio.md` v62 小节；`pitfalls.md` / `troubleshooting.md` v62 补充；
   `gates.md` 完成标准与 `qa-checklist.md` 新增抽帧目检项；`scripts.md` 登记工具与重拷白名单。
 - 没有新增自动门禁：半行字是人工目检项，抽帧看一眼比写不可靠的判据更省事。
+
+## v63：默认配音改回 VoxCPM2 + 内置参考音 q1（2026-12-27）
+
+2026-12-24（v58）曾把默认配音从 VoxCPM2/q1 换成 Qwen3-TTS 1.7B Vivian。2026-12-27 用户明确要求
+「修改技能默认，默认使用 VoxCPM2 + 内置参考音 q1」，理由是参考音克隆更符合其目标音色偏好（当天
+《为了75美分，他揪出一条克格勃暗线》按 q1 配音交付，173.59s / 35 拍 / 8 版式，段间 f0 极差 13.5Hz，
+17/17 门禁 PASS）。Qwen3-TTS 保留为显式 `TTS_BACKEND="qwen"` 的备选链路。
+
+改动与顺手修掉的三处默认不一致：
+1. `tts_chunks.py`、`check_voice.py`、`check_voice_joint.py`、`check_voice_drift.py` 的后端默认值
+   统一改为 `voxcpm`（`VOICE` 默认 `q1`）；Vox 音色三关默认阈值（±8%/18Hz、相邻 10Hz/极差 18Hz）
+   无需任何配置即生效。
+2. `check_voice.py` 原先只读环境变量 `VOICE`、默认写死 `qwen_vivian`，忽略 `project_config.VOICE`；
+   现改为「环境变量 VOICE > project_config.VOICE > 按后端回落（voxcpm→q1，qwen→qwen_vivian）」，
+   `score_cand.py` 同步。Qwen 下切换 SPEAKER 时仍需显式把对应 `qwen_<name>` 写进 `VOICE`。
+3. `clean_audio.py` 原先在 `project_config` 不写 `TEMPO` 时回落 1.0，会把 `tts_chunks` 已按
+   `voice.json`（q1 为 0.92）应用的减速覆盖回 1.0；现改为同样回落 `voices/<VOICE>/voice.json`
+   的 `atempo`，与 `tts_chunks.py` 一致（实测 0.92 回落输出 4.520s vs 显式 1.0 输出 4.160s，比例精确）。
+4. `scripts/project_config.py` 模板默认启用 `TTS_BACKEND = "voxcpm"`、`VOICE = "q1"`，Qwen 的 `INSTRUCT`
+   改为注释（避免模板里默认塞一段 Qwen 指令）；`templates/run_env.sh` 默认 `VIDEO_CREDIT` 改为
+   `配音：VoxCPM2 · 内置参考音 q1`；`SKILL.md`、`audio.md`、`environment.md`、`scripts.md`、`rules.md`
+   同步默认说明，新增规则 152。
+5. 验证：隔离目录分别测试「无 project_config」「模板默认」「显式 TTS_BACKEND=qwen」三种配置，模块级
+   BACKEND/VOICE/TEMPO/参考音路径与三个门禁脚本的后端全部符合预期。本次未改模型调用与任何门禁阈值。
+
+另记录本片 pitch_tune 实测边界：目标偏移 -3.3% 时质心 Δ 达 -86Hz 触发护栏被拒；控制在 -1.8%～-2.2%
+（如 253.5→248.8Hz）质心 Δ≈-56Hz 可通过。因此 pitch_tune 适合 ±2% 以内的收尾，且必须在最后一次
+`clean_audio` 之后执行（规则 152）。

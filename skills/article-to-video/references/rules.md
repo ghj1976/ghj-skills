@@ -729,7 +729,7 @@
     `max` 必须定为 100；只有绝对数量（条 / 人 / 次）才用样本上限做刻度。
     画图前先问一句：**观众看条长不看标签，会不会读出相反的结论？** 见 visual.md「百分比条形图」。
 
-141. **默认配音改为 Qwen3-TTS 1.7B CustomVoice（v58）：`TTS_BACKEND="qwen"`、默认 `SPEAKER="Vivian"`。**
+141. **Qwen3-TTS 1.7B CustomVoice 链路配置（v58 设为默认；v63 起默认改回 VoxCPM2+q1，本条仅作 Qwen 备用链路规范，见规则 152）**：显式设 `TTS_BACKEND="qwen"`，Qwen 模式默认 `SPEAKER="Vivian"`。
     需要按内容换音色时写 `SPEAKER_MAP`（chunk → speaker），风格写 `INSTRUCT` /
     `INSTRUCT_MAP`；9 个预置音色见 `voices/qwen_*/`。Qwen 自然语速约 3.1–5.7 字/秒
     （多数 4.0–4.7），必须按章用 `TEMPO_MAP` 拉回目标 cps；Qwen 也需要整段 seed 候选
@@ -830,5 +830,17 @@
      收掉 0.4Hz 残差，段间极差 9.1Hz、cps 5.25–5.76、17/17 PASS。
      **不要为几 Hz 整片重跑、也不要为几 Hz 重配整段**（规则 137–139）；
      `clean_audio.py` 会覆盖 `pitch_tune` 的产物，所以微调必须排在 TEMPO/章长/补种之后。
+
+152. **默认配音为 VoxCPM2 + 内置参考音 q1（v63）：`TTS_BACKEND="voxcpm"`、`VOICE="q1"`。**
+    用户说「用参考音配音」指的就是这条参考音克隆链路（除非用户另给了参考音文件，否则用 `voices/q1/`）。
+    代码级默认（`tts_chunks.py`、三个 `check_voice*`）与脚手架模板 `project_config.py` 一致；Qwen3-TTS
+    退为备选，须显式写 `TTS_BACKEND = "qwen"` 才启用。
+    `project_config.py` 不写 `TEMPO` 时，`clean_audio.py` 与 `tts_chunks.py` 一样回落 `voices/<VOICE>/voice.json`
+    的 `atempo`（q1 = 0.92），不再回落 1.0 把生成阶段的减速覆盖掉。`check_voice.py` 的参考音目录同时读
+    `project_config.VOICE`，并按后端回落（Vox→`q1`，Qwen→`qwen_vivian`）。
+    q1 收敛顺序沿用规则 151：统一 `TEMPO` → `clean_audio` → 三关定位偏离段 → `regen_chunk2.py --post
+    --stop-on-pass` 只补偏离段 → 最后 `pitch_tune.py`（单次偏移控制在 ~±2% 内更易过质心 Δ≤60Hz 护栏）；
+    **最后一次 `clean_audio` 之后不再跑 `clean_audio`**。实测验证片：《为了75美分，他揪出一条克格勃暗线》
+    （6 段、35 拍、173.59s、段间 f0 极差 13.5Hz、17/17 PASS）。
 
 **语言约定（规则 113 之后）：同等条件下优先中文。** 文档、说明、字幕、口播都用中文；代码、命令、字段名保持原文。

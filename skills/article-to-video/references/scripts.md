@@ -65,7 +65,7 @@
   按每段口播文本快照比对，在下一段生成前拦住中途改稿（v57；不再比对整份
   `script_data.py` 文件哈希）。`--check` 只校验不写；只改 `img/big/sub/layout` 不触发。
   确认改 `text` 后，删受影响 wav/raw → 重跑本脚本。
-- `scripts/tts_chunks.py` — 长段配音；默认 Qwen3-TTS 1.7B CustomVoice（`TTS_BACKEND="qwen"`、默认 Vivian、`SPEAKER_MAP`/`INSTRUCT` 可按章切换），`TTS_BACKEND="voxcpm"` 回旧 VoxCPM2/q1 链路；自动按 `voice.json`/`TEMPO_MAP` 调速，Qwen 尾部补 0.5s 静音。
+- `scripts/tts_chunks.py` — 长段配音；**默认 VoxCPM2 + 内置参考音 q1**（`TTS_BACKEND="voxcpm"`、`VOICE="q1"`，默认种子取 `voice.json` 的 `preferred_seed`，可用 `SEED_MAP` 逐段覆盖），`TTS_BACKEND="qwen"` 切 Qwen3-TTS 1.7B CustomVoice 备选链路（Qwen 默认 Vivian，`SPEAKER_MAP`/`INSTRUCT` 可按章切换）；自动按 `voice.json`/`TEMPO`/`TEMPO_MAP` 调速，Qwen 尾部补 0.5s 静音。
 - `scripts/qwen_regen.py` — **v59 起 Qwen 单段补配**：`python qwen_regen.py <seed> <chunk>`，写 `audio/cand/qwen_chunkN_seedS.wav`；一次可用 2–3 个进程并行跑不同 seed（16G 卡同时最多 3 个模型）。它只生成 raw 候选；clean / atempo 后的三关读数才是交付依据。
 - `scripts/score_cand.py` — **v59 起 Qwen 候选打分**：`python score_cand.py "audio/cand/qwen_chunkN_seed*.wav"` 打 f0、段内漂移、LTAS、MFCC；先筛 LTAS≥0.90、f0 在目标带、raw 时长能进章长，再决定是否 clean 复核。不要只按单个 f0 选。
   **v41：chunk 文本 >300 字会提示拆成“一场景一段”**（VoxCPM2 `max_len=2000`，长上下文慢且会截断）。
@@ -79,7 +79,7 @@
   失败段更慢；≥6 段或同一类失败连续出现时才用。内部 f0 预检先按 `clean_audio.speech_edges`
   裁首尾静音再量，漂移 FAIL 线 30→40Hz（25–40 只提示）；启动时检查文本冻结锁，运行中
   比对 `script_data.py` 哈希，改稿就退出 4，不再白烧下一段。
-- `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。
+- `scripts/clean_audio.py` — 逐段 atempo（`TEMPO_MAP` 优先，其次 `TEMPO`，都没写则取 `voice.json` 的 `atempo`，从 raw 一次到位；没有 raw 时 WARN 会叠加）、去段首瞬态、压缩长停顿（修“每节卡一下”）。**会覆盖 `pitch_tune` 结果，务必最后再做 pitch_tune。**
   **v49**：段尾不再要求“最后 200ms 连续 > -38dB”，改用 **-50dB 找最后一个有声窗 + 0.25s 余量**，
   避免末字尾音里的短气口被误判成静音（本片「彩蛋」的「蛋」曾被整字切掉）。段首仍用 200ms
   SUSTAIN 排除开头的咔哒；改完从 `*_raw.wav` 重清，并用 `check_audio_tails.py` 复核。
@@ -96,7 +96,7 @@
   立即选它写 `chunk_<i>_raw.wav` 并停本段后续 seed；不再把整批跑完。
 - `scripts/regen_chunk.py` — 老版单段重生成（保留兼容，参数写死目标 243Hz）。
 - `scripts/make_voice_ref.py` — 从视频/音频抽音色：词级时间戳 → 切片 → 去伴奏 → `voices/<name>/`。
-- `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；Vox 门禁 ±8%/段间 ≤18Hz，Qwen 预置音色 ±16%/≤35Hz；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。
+- `scripts/check_voice.py` — 量段基频/LTAS/MFCC/语速；Vox 门禁 ±8%/段间 ≤18Hz，Qwen 预置音色 ±16%/≤35Hz；参考音默认 `audio/prompt_ref.wav` → `voices/<VOICE>/`（`VOICE` 取环境变量 > `project_config.VOICE` > 后端默认：Vox 为 `q1`、Qwen 为 `qwen_vivian`）；`--baseline 上一版/audio` 对比系列音色；TEMPO<0.80 会 WARN。
   **v34 起判据用整段 f0**（10 秒窗逐段取中位再取中位），前 20 秒只打出来做对照；段内极差 >40Hz 判
   「段内漂移」FAIL、>25Hz WARN；`--f0-window N` 可回旧口径对照。
 - `scripts/check_voice_joint.py` — **相邻段音色一致性门禁（v27）**：逐段量处理后的 f0/cps/atempo，
@@ -256,7 +256,7 @@
 - `scripts/qa_video.py` — CFR/解码/帧差/响度检查。
 - `scripts/check_audio.py` — 声音门禁：开头瞬态/爆音/长停顿/切点对齐/响度。
 - `scripts/contact_sheet.py` — 按镜头抽帧拼成 `配图对照.png`，人工核对配图。
-- `scripts/project_config.py` — 共享 `EXCLUDE`，可选 `TEMPO` / `TEMPO_MAP`（逐段 atempo）/ `VOICE`；配音还有 `TTS_BACKEND`、`SPEAKER`、`SPEAKER_MAP`、`INSTRUCT`、`INSTRUCT_MAP`、`SEED_MAP`、`QWEN_MODEL`。**v60 起默认直接启用已验证的 Qwen `INSTRUCT`（纪录片解说、语气克制）**；新项目首轮不要自创“科技解说/笃定/揭秘感”，否则 f0/LTAS 要整片重来。
+- `scripts/project_config.py` — 脚手架模板；默认启用 `TTS_BACKEND = "voxcpm"`、`VOICE = "q1"`。可选 `GROUPS`（一场景一段）/ `TEMPO` / `TEMPO_MAP`（逐段 atempo）/ `SEED_MAP`；Qwen 备选参数 `SPEAKER`、`SPEAKER_MAP`、`INSTRUCT`（模板里保持注释，只有 `TTS_BACKEND="qwen"` 才用）、`INSTRUCT_MAP`、`QWEN_MODEL`。
 - `scripts/ffmpeg_path.py` — 自动定位 ffmpeg/ffprobe（避开 WSL 下 `%USERNAME%` 乱码）。
 
 环境变量：`FFMPEG`、`FFPROBE`、`FONT_BOLD`、`FONT_MED`、`ASSET_DIR`（或 `render.py --assets <dir>`；WSL 不会自动透传任意环境变量，除非写进 `WSLENV`）、`VOICE`、`TEMPO`、`PROMPT_WAV`、`REFERENCE_WAV`、`PROMPT_TEXT`、`VOX_MODEL`、`VOX_STEPS`、`VOX_SEED`、`VOX_CFG`、`VIDEO_BRAND`、`VIDEO_TITLE`、`VIDEO_SUBTITLE`、`VIDEO_KICKER`、`VIDEO_CREDIT`、`VIDEO_END_*`、`VIDEO_SOURCE`、`VIDEO_TITLE_GHOST`、`VIDEO_DATA_SOURCE`、`VIDEO_OUT`、`SOURCE_VIDEO`（参考视频路径，优先于 `script_data.VIDEO_SRC`）。

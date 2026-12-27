@@ -6,7 +6,11 @@
 /mnt/d/project/.venv-tts/Scripts/python.exe D:\project\script.py
 ```
 
-## Python / VoxCPM
+## Python / VoxCPM（当前默认配音链路：VoxCPM2 + 内置参考音 q1）
+
+默认配音就是 **VoxCPM2 + 内置参考音 q1**：`TTS_BACKEND="voxcpm"`、`VOICE="q1"`（代码与 `scripts/project_config.py` 模板均已默认），
+参考音在 `scripts/voices/q1/`（脚手架会随 `voices/` 一起拷入项目，无需自己准备 `prompt_ref.wav`）。
+依赖 `voxcpm` 与 CUDA 版 PyTorch；模型缓存约 4GB（见下）。Qwen3-TTS 为备用链路（见下一节）。
 
 系统 Python 可能是 CPU 版 torch。先检查：
 
@@ -27,10 +31,10 @@ python -m venv --system-site-packages .venv-tts
 - 默认 PyTorch 源可能很慢；SJTU 镜像实测约 15MB/s。
 - 不要为此往系统 Python 里 `pip install`；venv 放项目本地。
 - VoxCPM 模型缓存：`~/.cache/huggingface/hub/models--openbmb--VoxCPM2`，约 4GB。
-- 两个推理进程约占 14GB 显存，不要开 3 个。
+- 不要同时跑两个 VoxCPM2 推理进程（单进程 reserved 已约 7.3GB，两个会顶满 16GB 并互相拖慢）。
 - pip 包可能比 GitHub README 旧；加 `seed` 前先看真实的 `generate` / `build_prompt_cache` 签名。
 
-## Qwen3-TTS（当前默认配音）
+## Qwen3-TTS（备用配音链路；设 `TTS_BACKEND="qwen"` 才启用）
 
 Windows venv 里装官方包，模型权重放工作区 `models/`，脚本会自动优先用本地目录：
 
@@ -40,14 +44,13 @@ Windows venv 里装官方包，模型权重放工作区 `models/`，脚本会自
 .venv-tts/Scripts/python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice', local_dir=r'D:\test\sp01\models\Qwen3-TTS-12Hz-1.7B-CustomVoice')"
 ```
 
-- 默认模型 `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（Apache-2.0），
-  `TTS_BACKEND="qwen"`、`SPEAKER="Vivian"`。
-- 输出 24kHz，`tts_chunks.py` 会自动重采样到 48kHz 给 `clean_audio.py`。
-- 没有 flash-attn 时用 `attn_implementation="sdpa"`；RTX 5080 Laptop 实测约 15x RTF
-  （16 秒音频约 4 分钟），不是环境故障，默认 `--max-rtf` 已放宽到 25。
-- 9 个预置音色的参考音在 `scripts/voices/qwen_<speaker>/`，可直接用 `SPEAKER` /
+- Qwen 模式默认模型 `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`（Apache-2.0），
+  显式 `TTS_BACKEND="qwen"`、`SPEAKER="Vivian"`。
+- 预置音色的参考音在 `scripts/voices/qwen_<speaker>/`，Qwen 模式下可直接用 `SPEAKER` /
   `SPEAKER_MAP` 切换；它们只用于音色门禁参考，不参与生成。
-- VoxCPM2 链路保留在 `TTS_BACKEND="voxcpm"`，其模型缓存与依赖照旧。
+- 没有 flash-attn 时用 `attn_implementation="sdpa"`；RTX 5080 Laptop 实测约 15x RTF
+  （16 秒音频约 4 分钟），不是环境故障，Qwen 默认 `--max-rtf` 放宽到 25。
+- Qwen 输出 24kHz，`tts_chunks.py` 会自动重采样到 48kHz 给 `clean_audio.py`。
 
 ## ffmpeg / ffprobe
 

@@ -46,7 +46,7 @@ except ImportError:
     _pc = None
 _BACKEND = (os.environ.get("TTS_BACKEND")
             or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
-            or "qwen").lower()
+            or "voxcpm").lower()
 _QWEN = _BACKEND == "qwen"
 sys.path.insert(0, str(BASE))
 script_data = load_script(BASE)

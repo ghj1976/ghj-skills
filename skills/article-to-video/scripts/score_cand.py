@@ -21,7 +21,9 @@ import tts_chunks as B
 
 BASE = Path(".").resolve()
 AUD = BASE / "audio"
-VOICE = os.environ.get("VOICE", "qwen_vivian")
+VOICE = (os.environ.get("VOICE")
+         or (getattr(CV._pc, "VOICE", None) if CV._pc else None)
+         or ("qwen_vivian" if CV._QWEN else "q1"))
 ref = AUD / "prompt_ref.wav"
 if not ref.exists():
     ref = BASE / "voices" / VOICE / "prompt_ref.wav"

@@ -1,11 +1,11 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian，可按内容换音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
 
-**一个文章地址 → 一条 2:15–3:30 的解说片**（9:16 竖屏或 16:9 横屏）：Qwen3-TTS 1.7B 本地 GPU 长段配音（默认 Vivian）、
+**一个文章地址 → 一条 2:15–3:30 的解说片**（9:16 竖屏或 16:9 横屏）：VoxCPM2 本地 GPU 长段参考音克隆配音（默认内置参考音 q1）、
 ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版式。不需要先反问一堆问题——
 先按流程跑一遍，缺什么在对应阶段问。
 
@@ -32,7 +32,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
 | **1.5 冻稿** | `mock_timeline.py` → `check_all --phase pre` 全过 → `freeze_script.py` 上文本锁 | [audio.md](references/audio.md) | 锁文件 + 之后改 text 会被 `tts_chunks` 拒绝 |
-| 2 配音 | 2–7 个长段（清单片一场景一段）；默认 `tts_chunks.py` 走 Qwen3-TTS 1.7B（GPU，音色由 `SPEAKER`/`SPEAKER_MAP` 定，默认 Vivian）；先 `tts_preflight.sh` + `--probe` 测 RTF（以本机 probe 为准）；≤5 段一次跑完；**Qwen 也需整段 seed 候选**（`qwen_regen.py` + `score_cand.py`，短样 `tts_probe.py` 只作预筛）；一段最多补两批，clean 后三关不过就改文本/指令/tempo，最后才 `pitch_tune.py` | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
+| 2 配音 | 2–7 个长段（5 场以上清单片一场景一段）；默认 `tts_chunks.py` 走 **VoxCPM2 + 内置参考音 q1**（`TTS_BACKEND="voxcpm"`、`VOICE="q1"`）；先 `tts_preflight.sh --strict` + `--probe` 测 RTF（默认上限 5）；≤5 段一次跑完；clean 后跑音色三关，偏离段用 `regen_chunk2.py --post --stop-on-pass` 补种、`pitch_tune.py` 收最后几 Hz（必须在最后一次 `clean_audio` 之后）；用户明确要 Qwen 或 `TTS_BACKEND="qwen"` 时才走 Qwen 链路 | [audio.md](references/audio.md) | `check_voice` + `check_voice_joint` + `check_voice_drift` |
 | 3 音频 | 连续 `narration.wav`、垫乐/音效/混音 | [audio.md](references/audio.md) | `check_audio.py` |
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
@@ -88,30 +88,36 @@ TTS 中途才炸；v52 的 Waymo 片就是这样白烧了一段。）
 
 TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU 任务），再 `tts_chunks.py --probe`；
 5 场以上的清单片在 `project_config.GROUPS` 里写成一场景一段（规则 111–112）。
-Qwen 先整段跑一版五段（`project_config.py` 已默认启用验证过的纪录片 `INSTRUCT`），clean 后三关；
-只对失败段补种。短样 `tts_probe.py` 对 Qwen 只作参考，不能替代整段后读数；整段后若只差几 Hz，
-才用 `pitch_tune.py`（保留共振峰，≤4%），护栏不过就换候选，别硬拉（规则 143–145）。
+默认 **VoxCPM2 + q1**：脚手架模板 `project_config.py` 已写好 `TTS_BACKEND="voxcpm"`、`VOICE="q1"`，
+`voice.json` 自带 `prompt_text`、`atempo=0.92`、`preferred_seed=22`（`tts_chunks` 与 `clean_audio` 在没写
+`TEMPO` 时都用它）。先整段一次跑完（≤5 段），`clean_audio.py` 后跑音色三关；偏离段用
+`regen_chunk2.py --chunks ... --seeds ... --post --target ... --stop-on-pass` 只补这几段；`TEMPO`/`TEMPO_MAP`
+与章长比定稿后，最后用 `pitch_tune.py`（保留共振峰，单次 ≤4% 且质心 Δ≤60Hz）收几 Hz 残差——
+**重跑 `clean_audio` 会覆盖 `pitch_tune` 结果**（规则 139、151、152）。
+若用户明确要求 Qwen3-TTS（在 `project_config.py` 写 `TTS_BACKEND="qwen"`），才走 Qwen 备用链路：
+用已验证的纪录片 `INSTRUCT`，整段后三关、`qwen_regen.py` 补种，`tts_probe.py` 对 Qwen 只作参考（规则 141–145）。
 
-## 开工前 5 分钟：先勾掉这 8 条（v60）
+## 开工前 5 分钟：先勾掉这 8 条（v63）
 
 1. **文本预算按 5.8 字/秒**：单章 ≤220 字（≈38s）、开场 ≤140 字（≈24s）。
    `mock_timeline.py` 后立刻跑 `check_visual_mix.py` + `check_text_gap.py`，不等渲染。
 2. **`check_plain.py` 从第一场就看**：阿拉伯数字 ≤6 个、英文词出现次数 ≤4；
    大数写中文，`Claude / Sancar / Virlo` 每出现一次都算一个英文词。
-3. **Qwen 首轮用默认 INSTRUCT，不要自创**（缺失会语速偏低、f0 漂更大；自创“笃定/揭秘”会把
-   f0 推高、LTAS 打穿）。16G 卡用 `--part 0/1/2 --of 3` 三进程，**不要**把 5 段塞进一次 batch（音色会漂）。
-4. **种子先抄再补，但别把上一片当保证**：从上一个 Qwen 片抄 `SEED_MAP` 只是起点；
-   `check_voice` 后只补 LTAS<0.90、段内漂移>40Hz 或相邻 f0>15Hz 的段。补种用
-   `qwen_regen.py` 不同 seed 并行，再用 `score_cand.py` 打分；先筛 raw LTAS≥0.90、
-   raw 时长能进章长；**一段连续两批（≤6 个候选）仍不过，停止抽签，改文本/指令/tempo**。
+3. **默认配音不额外写 INSTRUCT**：Vox q1 克隆参考音本身（`voices/q1/`），`INSTRUCT` 只对 Qwen 生效；
+   默认速度直接用 `voice.json` 的 `atempo=0.92`（或全片统一 `TEMPO`，一般 0.88–0.92）。
+   别在 16G 卡上同时开两个 VoxCPM2 进程（单进程 reserved 已约 7.3GB，并行会互相拖慢到数倍 RTF）。
+4. **种子先抄再补，但别把上一片当保证**：q1 `voice.json` 默认 `preferred_seed=22` 只是起点（seed 对 f0
+   的影响随文本变）；clean 后三关定位偏离段，只给偏离段补种
+   （`regen_chunk2.py --post --target ... --stop-on-pass`），固定进 `project_config.SEED_MAP`。
+   最后的小残差（几 Hz）用 `pitch_tune.py`，且放在最后一次 `clean_audio` 之后。
 5. **版式提前守**：不用 `list` / `layers`；关键证据别用 `compare` / `kpi` 文字复述，有对照原图先用
    `evidence_compare.py` 裁局部放大；`full` 只配 1.42:1 的 `*_tall`；相邻别同版式；
    16:9 原图一律 `card`。**整版信息图先 `make_crops.py --init` 建 `crops.json`，逐块定坐标再写 beat**（规则 148）。
 6. **公式只用常见符号**：`= × % →` 可以；`⁻¹`、`²`、`㎡` 等上标先测，渲后抽帧看有没有豆腐块。
 7. **sub 显式换行**：每行 ≤14 字，别让“里 / 的 / 了”单独一行；只改
    `sub / big / extras / img / layout` 用 `patch_timeline.py`，不重配。
-8. **Qwen 整片全偏高，先别补种**：首轮五段都偏高/偏亮，多半是 INSTRUCT 或 batch 方式；
-   先换回默认 INSTRUCT、整段一次跑完。只对单段失败补种；一段两批不过就止损。
+8. **章长比超 1.8 先调 TEMPO_MAP 再收口**：短收尾章会让最长/最短章长比超标，用 `TEMPO_MAP` 微调个别段
+   atempo（别动文案重配）；调完要重跑 `clean_audio` + 三关 + 对齐切点，最后再做 `pitch_tune`。
    `check_sync` 报首拍慢而 `check_cuts` PASS 时，用 `restore_asr_cuts.py` 恢复 ASR 边界（规则 146）。
 
 出问题先跑 `check_all.py --phase pre` 再决定改哪一层；锁稿后不碰 `text`。
@@ -201,11 +207,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–151（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–152（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v62 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v63 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

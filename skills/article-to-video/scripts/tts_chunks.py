@@ -1,15 +1,18 @@
 # -*- coding: utf-8 -*-
-"""用 Qwen3-TTS（默认）或 VoxCPM2 生成 2–7 个长段，并统一音色与语速。
+"""用 VoxCPM2（默认）或 Qwen3-TTS 生成 2–7 个长段，并统一音色与语速。
 
-默认后端是 Qwen3-TTS-12Hz-1.7B-CustomVoice（GPU，Apache-2.0），默认音色 Vivian。
+默认后端是 VoxCPM2（本地 GPU 参考音克隆），默认音色是内置参考音 `q1`（`voices/q1/`，参考音 f0≈238.6Hz）。
 后端/音色可在 project_config.py 里写：
-    TTS_BACKEND = "qwen"            # "qwen" / "voxcpm"；默认 qwen
-    SPEAKER = "Vivian"              # Qwen 预置音色（默认 Vivian）
+    TTS_BACKEND = "voxcpm"          # "voxcpm"（默认）/ "qwen"
+    VOICE = "q1"                    # Vox 内置参考音（voices/<VOICE>/），项目 audio/prompt_ref.wav 优先
+    SEED_MAP = {"chunk_2": 24}      # 可选：逐段固定 Vox seed（默认取 voice.json preferred_seed=22）
+备选 Qwen3-TTS 链路（project_config.py 写 TTS_BACKEND="qwen" 启用）：
+    SPEAKER = "Vivian"              # Qwen 预置音色（Qwen 模式默认 Vivian）
     SPEAKER_MAP = {"chunk_2": "Serena"}   # 按章节内容换配音（优先于 SPEAKER）
-    INSTRUCT = "新闻解说，语速偏快，吐字清楚"  # 可选的风格指令
+    INSTRUCT = "纪录片解说风格，语速偏快，吐字清楚，语气克制，带一点悬念感。"
     INSTRUCT_MAP = {"chunk_3": "压低声音，制造悬念"}
-环境变量 QWEN_SPEAKER / QWEN_INSTRUCT / QWEN_MODEL / QWEN_ATTN 可临时覆盖。
-voice.json 里也可以写 speaker / instruct / prompt_text，作为音色包默认值。
+环境变量 TTS_BACKEND / VOICE / VOX_SEED / QWEN_SPEAKER / QWEN_INSTRUCT / QWEN_MODEL / QWEN_ATTN 可临时覆盖。
+voice.json 里也可以写 speaker / instruct / prompt_text / atempo / preferred_seed，作为音色包默认值。
 
 为什么用长段：逐句克隆会让说话人漂移（实测各 beat 基频 71–154Hz）；
 同一 prompt/reference 的 4 个长段稳定在 98–103Hz（男声）或 225–251Hz（q1 女声）。
@@ -64,7 +67,7 @@ except ImportError:
 
 BACKEND = (os.environ.get("TTS_BACKEND")
            or (getattr(_pc, "TTS_BACKEND", None) if _pc else None)
-           or "qwen").lower()
+           or "voxcpm").lower()
 MODEL = os.environ.get("VOX_MODEL", "openbmb/VoxCPM2")
 STEPS = int(os.environ.get("VOX_STEPS", "10"))
 CFG = float(os.environ.get("VOX_CFG", "2.0"))
