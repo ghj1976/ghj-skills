@@ -1281,3 +1281,29 @@ v65 写微博节时只按普通文字微博想了「前 140 字折叠线」，�
    另给 22 字、23 字两版备选；暴风雪项目 `发布文案.md --strict` 与模板 `--strict` 均 0 FAIL / 0 WARN，
    31/35 字超限、缺标题小节（strict）、带 `#话题#` 标题三组负向用例均准确拦截。
    `rules.md`（159）、`gates.md`（新增 E 小节与矩阵行）、`scripts.md`、`qa-checklist.md`、`SKILL.md` 同步。
+
+## v67：多段音高互锁的补种成本（2026-12-28 支付宝收款码 79 分钟）
+
+《比印钱还难：支付宝十万张收款码的盲打系统》（36 拍、5 段、2:30，18 项全 PASS）交付后，
+用户问「这次为啥慢？有啥可以改进，沉淀到skill的？」。复盘时间账：总约 **79 分钟**，
+其中 **TTS 44 分钟**（首轮 5 段约 7 分钟 + 补种 **35 个整段候选约 37 分钟**），
+clean + 对齐 + 切点 2 分钟、6 进程渲染 2 分钟——**慢的八成在补种**。
+
+**三个根因（都是流程漏用，不是工具缺失）**
+1. `tts_probe.py` 短样预筛和 `voice_plan.py` 全局选优都没用；首轮后直接逐段
+   `regen_chunk2 --post` 抽整段：chunk 0/1/3 各 4 个、chunk 2 抽 9 个、chunk 4 抽 12 个。
+   chunk_2 raw f0 248.5–276.5Hz，9 个里只有 seed25 落入参考带（238.6±8% = 219.5–257.7）。
+2. `--stop-on-pass` 的 `pass_ok` 含"与现有 `chunk_*.wav` 全片极差 ≤18Hz"；**其他段还是首轮
+   偏高版（260–270Hz）时永远为 false**，每批 4–6 个种子全跑满，早停等于没有。
+3. 开场 6 拍 132 字（含标点）= 24.9s，超 20s 建议线到 `check_flow` 才发现，回头删字还要
+   同步 handoff / 结构卡 / 钩子清单。
+
+**修法（规则 160–161）**：Vox 首轮后偏离段先 `tts_probe.py --chunks all --seeds 20,21,22,23 --pick 2`
+再整段；他段未定稿时用 `--stop-on-ok --post --target <参考音/中位> --ok-tol 8`（不依赖他段），
+一批后立刻 `check_voice`；一段一轮（≤4 个）不过就转 tempo_sweep / pitch_tune / 改文本；
+候选批用 `voice_plan.py` 全局挑。开场预算按字数：6 拍正文 ≤100 字 ≈ 20 秒，写完先
+`mock_timeline + check_flow`。落地：`audio.md`「v67」、`SKILL.md` 第 16 条 + 症状表、
+`workflow.md` 阶段 2、`structure.md` v42 补丁、`rules.md` 160–161。
+
+**边界**：`--stop-on-ok` 只看目标窗 + 漂移 + 接缝，不保证全片极差；整批之后仍要
+clean + `check_voice` / `check_voice_joint` / `check_voice_drift` 与 `voice_plan.py` 复核。

@@ -59,7 +59,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 13. **先冻结文案，再选种**：首轮配音后先用实际时长对齐验章长/切点，再一次一批 `regen_chunk2.py --post --stop-on-pass`；章长预算目标 ≤1.6（留 15% 余量），短过渡拍不用逗号（规则 128）。
 14. **TTS 前先把门禁跑满并上锁**：`mock_timeline.py` → `check_all --phase pre` → `freeze_script.py`；≤5 段一次跑完（`--stop-on-fail` 只给 ≥6 段）；章级音色只量说话段，末拍不得带 `TAIL`（规则 132–135，v52）。
 15. **整帧位置固定，不按拍重置推近（v53）**：每拍 2–5% 整帧推近再弹回，会让每次切镜“跳一下”，同一张图连拍最明显；卡片窗口固定，卡片内配图的慢速机位按全局时间连续，光扫按 8 秒全片周期（规则 136）。
-16. **音高无法在生成前写死，但可以提前筛、残差小修**：整段重配前先 `tts_probe.py` 用每段开头约 10 秒短样筛 seed；整段后只差几 Hz 的残差用 `pitch_tune.py` 做保留共振峰的 ±4% 微调，不要为它重配整段，也不要用普通变调硬拉（规则 137–138，v56）。
+16. **音高无法在生成前写死，但可以提前筛、残差小修**：整段重配前先 `tts_probe.py` 用每段开头约 10 秒短样筛 seed；`--stop-on-pass` 在其他段还是旧版时会被"全片极差"条件卡死，改用 `--stop-on-ok --ok-tol 8`，一批后用 `voice_plan.py` 全局选；整段后只差几 Hz 的残差用 `pitch_tune.py` 做保留共振峰的 ±4% 微调，不要为它重配整段，也不要用普通变调硬拉（规则 137–138、160，v56/v67）。
 17. **配图是信息密集整版图，就按话术裁局部再用**：一张图裁 4–6 块供多拍复用，`make_crops.py` + `crops.json`；裁完必须过"边缘半行字"目检（`preview` 抽帧 + 成片抽帧 + `--sheet`），带标签的图按最坏横移 4%–8% 留右安全边（约 300px），`diptych` 两块同时收窄；只改画面不重配（规则 148–150、157，v62/v65）。
 
 18. **开场第一拍的每个设定都要在原文里找得到**：`ANCHOR` 词表只说明"观众认识这个词"，不是可以自造任务目标/场景/时间的许可证；写完第 1 拍逐句回查原文，首拍口播 20–25 字为宜、不超 28 字（规则 154，v65）。
@@ -197,6 +197,7 @@ work/<创建日>_<slug>/
 | PowerShell 日志满屏乱码 / 以为渲染坏了 | 读日志用 `Get-Content -Encoding UTF8`；看输出文件 mtime/进程，别凭乱码杀渲染 | environment.md「PowerShell 与 UTF-8 日志」；troubleshooting.md |
 | 音色差几 Hz / 不想再跑 5 分钟种子 | 先 `tempo_sweep.py --chunks N`；仍只剩几 Hz 用 `pitch_tune.py --chunks N --target ...`（保留共振峰，≤4%） | audio.md（v40 规则 106、v56 规则 138） |
 | Vox 音高不稳 / 不想整段一段段抽 seed | 先 `tts_probe.py --chunks all --seeds ...` 用短样筛 2 个 seed，再 `regen_chunk2.py --post --stop-on-pass` | audio.md「v56 的短样预筛」；规则 137 |
+| Vox 五段补种又跑了半小时 / 每批 4–6 个种子全跑满、早停不生效（v67） | 偏离段先 `tts_probe.py --chunks all --seeds 20,21,22,23 --pick 2` 短样预筛；他段未定稿时 `--stop-on-pass` 被旧段 f0 拖死，改用 `--stop-on-ok --post --target <参考音/中位> --ok-tol 8`；一段一轮（≤4 个）不过就转 tempo_sweep/pitch_tune；批后 `voice_plan.py` 全局挑 | audio.md「v67」；规则 160 |
 | 只改画面字段 TTS 却退出 4 / 音高调好后改 tempo 又被打回（v57） | 冻结锁只认口播文本；`clean_audio` 会覆盖 `pitch_tune`，所以先定 `TEMPO_MAP` 与章长，最后才 pitch_tune | audio.md「v57」；规则 139 |
 | 百分比条形图 15% 看起来像 90%（v57） | 行标签含 `%` 时 `bars.max` 固定 100，不取样本最大值 | visual.md「百分比条形图」；规则 140 |
 | 关键证据（左右反没反、位置差在哪）用了文字说服力差（v61） | `compare` / `kpi` 面板把实拍能验真的事写成文字列表 | `evidence_compare.py` 裁两版局部并排放大 + 红圈；`patch_timeline.py` 只换画面；visual.md「v61」；规则 147 |
