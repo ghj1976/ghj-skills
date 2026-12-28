@@ -219,3 +219,13 @@
 | 裁块边缘露出邻区半行字，改了好几轮还有 | 整版图文字块贴得极近；只收并排对照的一边，另一边仍会带出邻区文字；`render.py preview` 不一定覆盖成片的所有版式 | `render.py preview <t>` + 成片 `ffmpeg -ss <t>` 两步抽帧；`make_crops.py --sheet` 一次看全裁块；`diptych` 左块 x1 与右块 x0 **成对**往中间退。规则 150 |
 | Vox（q1）5 段段间 f0 差 28Hz，想整片重配 | 首轮没先统一速度，也没定位到底哪几段偏离；为几 Hz 重配整段最亏 | 先 `TEMPO` 0.92→0.81 → `clean_audio` 后三关定位偏离段 → `regen_chunk2.py --chunks 0,1,3 --seeds ... --post --target 238 --stop-on-pass` 只补那几段 → 最后 `pitch_tune.py` 收 0.4Hz。`clean_audio` 会覆盖 pitch_tune，必须排在最后。规则 151、`audio.md` v62 |
 | 裁切微调了 6 轮，是不是要重配音/重对齐全片 | 裁块只是 `assets/` 衍生图，口播、字幕、时间轴没动 | 只跑 `make_crops.py` → `render.py parallel 6`（约 1 分钟）→ `check_all.py --all`；不要重建时间轴或重跑 `build_audio_cont.py` |
+
+## v65 补充：原文口径、重配顺序与标签安全边（2026-12-28 美苏航天飞机）
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 用户指出开头事实错误：「冲着火星去的航天飞机」，原文没这句 | 为了过 `check_flow` 的 `ANCHOR` 门禁，选了词表里的「火星」并自造设定；ANCHOR 只查熟悉度，不查原文 | 第 1 拍逐句回查原文，只写原文成立的名字与设定；`ANCHOR` 补「航天飞机」等通用安全词；首拍 20–25 字不超 28 字。规则 154 |
+| 改开场句后第一拍语速 7.5 字/秒、切点串位 | 新句写到 38 字，超出 5.8 字/秒 × 约 4 秒的口播预算 | 压缩到贴原文长度的 24 字，重新冻稿 + 重配该 chunk + 重对齐。规则 154 |
+| 重配 chunk 0 后首拍从 5.0s 被拖到 7.4s、后续切点错位 | 先跑 `build_audio_cont.py` 再跑 `align_asr2.py`，拼轨沿用了上一版 `asr_times.json` | `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`。规则 155 |
+| 新文本下同一 seed 的 f0 变低、相邻差 11.7Hz（>10Hz） | seed 对 f0 的影响随文本变，旧种子作废 | `regen_chunk2 --chunks 0 --seeds 20,21,23,24 --post --target 246 --stop-on-pass` 按处理后口径与接缝重挑。规则 156 |
+| 对照图右侧中文标签仍被裁掉，补了 140px 边距还不够 | `render.py` 卡片机位横移 4%–8%，右侧所需安全边远大于 140px | 回原图放宽裁块，或左右补边（左 140px、右 300px 起）并 `render.py preview` + 边缘核对图目检。规则 157 |

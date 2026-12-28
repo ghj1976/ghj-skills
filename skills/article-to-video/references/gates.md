@@ -60,12 +60,14 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | visual | `check_visual_mix.py` | 清晰图 ≥60%；`text` ≤8%；`list`/`layers` 0；GIF 必须走 clip（v42）；多格图整张入画每格 <300px FAIL（v51） | 全是文字（v12）；GIF 只动首帧（v42）；六格漫画每格看不清（v51） |
 | visual | `check_text_gap.py` | 大字下划线到卡片顶 ≥12px | 压字（v26） |
 | final | `qa_video.py` | CFR 30fps；解码干净；无冻结；响度 | 编码层问题 |
-| final | `check_publish.py --file out/发布文案.md` | X 加权 ≤280、标签 ≤2；订阅号标题 ≤64/摘要 ≤54；三平台小节齐全（旧格式 SKIP） | 一套文案硬搬三个平台发不出去 |
+| final | `check_publish.py --file out/发布文案.md` | X 加权 ≤280、标签 ≤2；订阅号标题 ≤64/摘要 ≤54；微博前 140 字 ≥60 字实质/正文 ≤400/`#话题#` 2–4；四平台小节齐全（旧格式 SKIP） | 一套文案硬搬四个平台发不出去 |
 | 交付 | `check_title.py --file out/发布文案.md`（也在 pre 阶段） | 第一节短标题 ≤16 字；只用平台白名单符号 | 视频号短标题发不出去 |
 
 改完一轮的画面/切点后，**按依赖顺序重跑**：`check_cuts --fix` → `check_sync` →
 `check_all.py --phase pre_render` → 重渲。`check_cuts --fix` 自己会造出"图先声后"，所以它之后
 必须再跑 `check_sync`（v28）；任何一步让时间轴变了，都要重新执行 pre_render，不能再拿旧 PASS 当通行证。
+**如果换了口播文本并重配了某一段**，必须先把 `align_asr2.py` 排到 `build_audio_cont.py` 之前
+（先写出新的 `audio/asr_times.json` 再拼连续音轨），否则时间轴会静默沿用上一版边界（v65，规则 155）。
 
 ## 阶段 6 — QA 与交付
 
@@ -110,12 +112,13 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 
 视频不是交给用户就完了——**观众看到的第一屏是封面和标题，不是视频**。而且同一条片子在不同平台，
 观众刷到它的场景完全不同：视频号靠社交推荐和订阅关系，X 中文圈靠观点冲突和转发，
-订阅号靠「标题 + 摘要」的会话卡片和朋友圈推荐语。所以每次出片都按
-`scripts/publish_copy_template.md` 填一份 `out/发布文案.md`：
-**保留原来的基础五项（第一至五节，视频号/抖音直接用），再分别给出第六节 X 中文圈、第七节 订阅号、第八节 视频号。**
+订阅号靠「标题 + 摘要」的会话卡片和朋友圈推荐语，微博靠前 140 字折叠前的反差与转评话题。
+所以每次出片都按 `scripts/publish_copy_template.md` 填一份 `out/发布文案.md`：
+**保留原来的基础五项（第一至五节，视频号/抖音直接用），再分别给出第六节 X 中文圈、
+第七节 订阅号、第八节 视频号、第九节 微博。**
 发布前跑两条命令：
 `python check_title.py --file out/发布文案.md`（管第一节短标题）和
-`python check_publish.py --file out/发布文案.md`（管第六至八节平台硬约束，已进 `check_all.py --all`）。
+`python check_publish.py --file out/发布文案.md --strict`（管第六至九节平台硬约束，已进 `check_all.py --all`）。
 
 #### A. 基础五项（第一至五节，视频号/抖音短标题栏口径）
 
@@ -303,7 +306,7 @@ X 中文圈的传播机制和视频号几乎是反的：用户刷时间线时更
 - [ ] CFR 30fps，完整解码干净，切点附近无连续冻结帧。
 - [ ] `render.py` 项目文案已改（没有示例品牌名）。
 - [ ] SRT + 解说稿 + 口播稿 + README；旧版本保留。
-- [ ] `out/发布文案.md`：短标题 ≤16 字且只含白名单符号（`check_title.py --file out/发布文案.md` PASS）、摘要两版人群不同但口径一致、话题 4–6 个、置顶评论准备好；**第六节 X 中文圈、第七节 订阅号、第八节 视频号三套分发文案齐全且 `check_publish.py` PASS**。
+- [ ] `out/发布文案.md`：短标题 ≤16 字且只含白名单符号（`check_title.py --file out/发布文案.md` PASS）、摘要两版人群不同但口径一致、话题 4–6 个、置顶评论准备好；**第六节 X 中文圈、第七节 订阅号、第八节 视频号、第九节 微博四套分发文案齐全且 `check_publish.py --strict` PASS**（微博前 140 字见反差、≤400 字、2–4 个 `#话题#`、评论区自评 2 条）。
 - [ ] `out/封面.png` 是钩子镜头（不是标题卡），手机缩略图下大字可读；需要别的比例时裁完检查过。
 - [ ] `check_audio.py` PASS：开头无瞬态、无爆音、最长停顿 ≤0.65s、切点=开口（±0.15s）。
 - [ ] **`check_plain.py` PASS（普通人看得懂）**：口播行话 0 处、阿拉伯数字 ≤6、英文缩写 ≤4、

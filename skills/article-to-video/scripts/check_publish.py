@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""三平台发布文案门禁：X 中文圈、订阅号、视频号（第六节至第八节）。
+"""四平台发布文案门禁：X 中文圈、订阅号、视频号、微博（第六节至第九节）。
 
 为什么单做这个脚本：以前 `out/发布文案.md` 只有视频号/抖音一套（短标题 + 描述 + 话题 + 置顶评论），
 发布的人常常把同一串 `#话题1 #话题2 ...` 原样搬到 X，或者把带 16 字白名单限制的短标题直接当公众号标题。
-v64 起 `publish_copy_template.md` 在保留原五项的基础上，分别给出三平台可直接用的文案。
+v64 起 `publish_copy_template.md` 在保留原五项的基础上，分别给出三平台可直接用的文案；
+v65 新增第九节微博（140 字折叠前见钩子、正文 ≤400 字、2–4 个 `#话题#`、主贴不带外链）。
 本脚本只查各平台硬约束（X 加权字符 280、标签 ≤2、摘要 ≤54 字、标题上限 64 等），不替人判断文采。
 
 兼容性：
 - 老项目没有这个脚本 → `check_all.py` 自动 SKIP（不会 FAIL）。
 - 老项目拷了新脚本，但 `out/发布文案.md` 仍是旧格式（没有第六节 X 中文圈）→ 默认打印 SKIP 并退出 0；
-  传 `--strict` 可要求必须填齐三节（适合新项目交付自查）。
+  传 `--strict` 可要求必须填齐四节（适合新项目交付自查）。
+- v64 的三平台文案没有第九节微博 → 默认打印 SKIP 并退出 0，`--strict` 要求补上微博节。
 
 用法：
   python check_publish.py --file out/发布文案.md
@@ -24,6 +26,7 @@ from skill_common import exit_code
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+")
 TAG_RE = re.compile(r"#([^\s#，。、？！：；\"'“”‘’（）()]+)")
+WEIBO_TOPIC_RE = re.compile(r"#([^#\n]{1,30})#")
 CODE_RE = re.compile(r"```[^\n`]*\n(.*?)```", re.S)
 SEP_RE = re.compile(r"^\s*-{3,}\s*$", re.M)
 
@@ -267,15 +270,67 @@ def check_file(path, strict=False):
         else:
             ok("视频号置顶评论终稿：已填写")
 
+    # ---- 九、微博（v65）----
+    sec_wb = section(text, "九", "微博")
+    if sec_wb is None:
+        if strict:
+            fail("缺少 `## 九、微博传播文案`（--strict 模式要求四平台齐全）")
+        else:
+            print("[SKIP] 未找到第九节 微博传播文案（v64 及以前的三平台格式，不强制）")
+    else:
+        for label, sub_name in [("微博主推", "主推微博"), ("微博备选", "备选微博")]:
+            bs = blocks(subsection(sec_wb, sub_name))
+            if len(bs) != 1:
+                fail(f"{label}：应有 1 个代码块，实际 {len(bs)} 个")
+                continue
+            t = bs[0]
+            n = len(compact(t))
+            if n > 2000:
+                fail(f"{label}：{n} 字 > 微博硬上限 2000")
+            elif n > 400:
+                warn(f"{label}：{n} 字 > 400，信息流会折叠成「全文」（建议 ≤400）")
+            else:
+                ok(f"{label}：{n} 字 ≤ 400")
+
+            # 首屏 140 字内必须给出实质钩子，不能全是标签或铺垫
+            lead = compact(t)[:140]
+            lead_wo_tags = WEIBO_TOPIC_RE.sub("", lead)
+            if len(lead_wo_tags) < 60:
+                fail(f"{label}：前 140 字内实质内容只有 {len(lead_wo_tags)} 字（<60），折叠前立不住钩子")
+            else:
+                ok(f"{label}：前 140 字内实质内容 {len(lead_wo_tags)} 字")
+
+            topics = WEIBO_TOPIC_RE.findall(t)
+            if len(topics) > 6:
+                fail(f"{label}：#话题# {len(topics)} 个 > 6，像营销号")
+            elif len(topics) < 2 or len(topics) > 4:
+                warn(f"{label}：#话题# {len(topics)} 个（建议 2–4 个）")
+            else:
+                ok(f"{label}：#话题# {len(topics)} 个（2–4 区间）")
+            if URL_RE.search(t):
+                warn(f"{label}：主贴带了站外链接（微博主贴易限流），建议放到评论区自评")
+
+        items = sep_parts(subsection(sec_wb, "评论区自评"))
+        if len(items) < 2:
+            fail(f"微博评论区自评：需要 2 条并用 `---` 分隔（当前 {len(items)} 条）")
+        else:
+            ok(f"微博评论区自评：共 {len(items)} 条")
+        for i, t in enumerate(items, 1):
+            n = len(compact(t))
+            if n > 1000:
+                fail(f"微博评论区自评第 {i} 条：{n} 字 > 微博单条评论上限 1000")
+            elif n > 600:
+                warn(f"微博评论区自评第 {i} 条：{n} 字偏长（建议 ≤600）")
+
     print(f"\n汇总：FAIL {n_fail} · WARN {n_warn}")
     print("RESULT: FAIL" if n_fail else "RESULT: PASS")
     return n_fail == 0
 
 
 def main():
-    ap = argparse.ArgumentParser(description="检查发布文案里 X 中文圈 / 订阅号 / 视频号三节的平台硬约束")
+    ap = argparse.ArgumentParser(description="检查发布文案里 X 中文圈 / 订阅号 / 视频号 / 微博四节的平台硬约束")
     ap.add_argument("--file", default="out/发布文案.md", help="默认 out/发布文案.md")
-    ap.add_argument("--strict", action="store_true", help="缺第六节也不放过（旧格式默认 SKIP）")
+    ap.add_argument("--strict", action="store_true", help="缺第六节或第九节也不放过（旧格式默认 SKIP）")
     a = ap.parse_args()
     ok = check_file(a.file, strict=a.strict)
     return exit_code(ok)

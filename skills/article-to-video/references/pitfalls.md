@@ -1325,3 +1325,36 @@ cps 用更长的 beat 时长做分母，立刻回到 6 字/秒级；合并后仍
 
 落地：`scripts/make_crops.py` + `scripts/templates/crops.json`；规则 148–151；
 `visual.md` v62、`audio.md` v62、`gates.md` 完成标准新增抽帧目检项。
+
+## v65：自造开场锚词、重配后沿用旧时间轴、标签补边不足（2026-12-28 美苏航天飞机）
+
+用户只指出一句「开头冲着火星去的航天飞机，这个是错误的吧，航天飞机主要在近地轨道运作」。
+回查原文 2211 字，**通篇没有「火星」**；美国航天飞机与暴风雪号都是近地轨道飞行器。
+这是本轮最贵的一次返工：整段重配 + 重对齐 + 重渲 + 四平台文案全改。
+
+**三个不同的坑叠在一次返工里**
+
+1. **门禁选词替我编了设定。** `check_flow.py` 的 `ANCHOR` 词表里有「火星」，为了让第 1 拍
+   落在"观众认识的东西"上，挑了它并顺手写「冲着火星去的航天飞机」——
+   ANCHOR 查的是**熟悉度**，不是**原文是否成立**。正确锚词本就是原文首句里的「航天飞机」
+   （项目版已补进 `ANCHOR` 并加注释）。此外第一句改写过长（38 字）把开场首拍顶到
+   **7.5 字/秒**、后续切点串位；压到贴原文的 24 字（「美国航天飞机和苏联暴风雪号正面并排，
+   像同一架拍了两遍。」）才回到正常语速。→ 规则 154。
+2. **先拼轨、后出 ASR：时间轴静默沿用上一版边界。** 重配 chunk 0 后曾先跑 `build_audio_cont.py`
+   再跑 `align_asr2.py`，结果 `timeline.json` 沿用旧的第 0 段边界，第一拍被误拖到 **7.4 秒**
+   （正确约 5.0 秒）。`build_audio_cont.py` 读的是 `audio/asr_times.json`，
+   顺序必须是 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`。
+   → 规则 155。
+3. **同一 seed 随文本改音高，补边按猜的留不够。** 新文本下 chunk 0 的 seed22 偏低、
+   与 chunk 1 相邻差 **11.7Hz >10Hz**，按 `regen_chunk2 --chunks 0 --seeds 20,21,23,24
+   --post --target 246 --stop-on-pass` 重挑到 seed24 才收口（最终段间极差 11.3Hz、
+   全片中位 f0 244.2Hz）。画面侧则是 `crops.json` 以 1080×608 为参考坐标、
+   `img02.png` 实为 1600×1029，裁出的 `c02_front_both` 本身完整，但 `render.py` 的
+   `image_card_box` 有 **4%–8% 横移裁切**，先按左 140px/右 140px 补边仍切掉
+   「苏联“暴风雪号”」末字；改成左 140px + **右 300px**（总宽 3080）后预览与成片抽帧才完整。
+   → 规则 156、157。
+
+落地：规则 154–158；`structure.md` 0.8 五条纪律；`qa-checklist.md` 先做四件；
+`troubleshooting.md` / `history.md` v65；`publish_copy_template.md` 与 `check_publish.py`
+新增第九节微博（前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链）。
+本片最终 1080×1920 / 150.86s / 36 拍，`check_all.py --all` 18 PASS / 0 FAIL / 0 SKIP。

@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号三平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、开场自造原文没有的设定、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号 / 微博四平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -28,7 +28,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 |---|---|---|---|
 | 开工 | 建 `work/<创建日>_<slug>/`、落图、字数→时长预估 | [workflow.md](references/workflow.md) | `article_prep.py` |
 | 0 素材 | 图片映射、量空白边、参考视频镜头区间、事件帧；**整版信息图先裁局部** | [workflow.md](references/workflow.md) / [visual.md](references/visual.md) v62 | `image_margins.py` / `video_sheet.py` / `make_crops.py` |
-| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子，定 6 拍开场；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) | `check_hooks.py` |
+| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子并**逐句核对开场口径**，定 6 拍开场；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) | `check_hooks.py` |
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
 | **1.5 冻稿** | `mock_timeline.py` → `check_all --phase pre` 全过 → `freeze_script.py` 上文本锁 | [audio.md](references/audio.md) | 锁文件 + 之后改 text 会被 `tts_chunks` 拒绝 |
@@ -37,7 +37,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
 | 5 渲染 | 版式、配图、机位运动、封面；裁块边缘半行字目检 | [visual.md](references/visual.md) | `check_visual_mix` + `check_text_gap` + 抽帧 |
-| 6 交付 | 发布文案（基础五项 + X 中文圈 / 订阅号 / 视频号三套分发）、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all`（含 `check_title` + `check_publish`） |
+| 6 交付 | 发布文案（基础五项 + X 中文圈 / 订阅号 / 视频号 / 微博四套分发）、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all`（含 `check_title` + `check_publish`） |
 
 顺序是有代价教训的：**结构卡定稿前不配音，音频定稿前不渲整片**（v34 白渲 3.4 分钟）。
 唯一可以晚做的是画面——只改 `img/layout` 时走 `patch_timeline.py`，不重配。
@@ -60,7 +60,11 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 14. **TTS 前先把门禁跑满并上锁**：`mock_timeline.py` → `check_all --phase pre` → `freeze_script.py`；≤5 段一次跑完（`--stop-on-fail` 只给 ≥6 段）；章级音色只量说话段，末拍不得带 `TAIL`（规则 132–135，v52）。
 15. **整帧位置固定，不按拍重置推近（v53）**：每拍 2–5% 整帧推近再弹回，会让每次切镜“跳一下”，同一张图连拍最明显；卡片窗口固定，卡片内配图的慢速机位按全局时间连续，光扫按 8 秒全片周期（规则 136）。
 16. **音高无法在生成前写死，但可以提前筛、残差小修**：整段重配前先 `tts_probe.py` 用每段开头约 10 秒短样筛 seed；整段后只差几 Hz 的残差用 `pitch_tune.py` 做保留共振峰的 ±4% 微调，不要为它重配整段，也不要用普通变调硬拉（规则 137–138，v56）。
-17. **配图是信息密集整版图，就按话术裁局部再用**：一张图裁 4–6 块供多拍复用，`make_crops.py` + `crops.json`；裁完必须过"边缘半行字"目检（`preview` 抽帧 + 成片抽帧 + `--sheet`），`diptych` 两块同时收窄；只改画面不重配（规则 148–150，v62）。
+17. **配图是信息密集整版图，就按话术裁局部再用**：一张图裁 4–6 块供多拍复用，`make_crops.py` + `crops.json`；裁完必须过"边缘半行字"目检（`preview` 抽帧 + 成片抽帧 + `--sheet`），带标签的图按最坏横移 4%–8% 留右安全边（约 300px），`diptych` 两块同时收窄；只改画面不重配（规则 148–150、157，v62/v65）。
+
+18. **开场第一拍的每个设定都要在原文里找得到**：`ANCHOR` 词表只说明"观众认识这个词"，不是可以自造任务目标/场景/时间的许可证；写完第 1 拍逐句回查原文，首拍口播 20–25 字为宜、不超 28 字（规则 154，v65）。
+
+19. **改词就按新 ASR 重建时间轴，四平台文案各自按机制写**：换词重配后必须 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`，先拼轨会沿用旧切点；发布文案在 X 中文圈 / 订阅号 / 视频号之外再给微博（前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链），四套与成片同一口径（规则 155–156、158，v65）。
 
 ## 开工
 
@@ -112,7 +116,8 @@ TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU
    最后的小残差（几 Hz）用 `pitch_tune.py`，且放在最后一次 `clean_audio` 之后。
 5. **版式提前守**：不用 `list` / `layers`；关键证据别用 `compare` / `kpi` 文字复述，有对照原图先用
    `evidence_compare.py` 裁局部放大；`full` 只配 1.42:1 的 `*_tall`；相邻别同版式；
-   16:9 原图一律 `card`。**整版信息图先 `make_crops.py --init` 建 `crops.json`，逐块定坐标再写 beat**（规则 148）。
+   16:9 原图一律 `card`。**整版信息图先 `make_crops.py --init` 建 `crops.json`，逐块定坐标再写 beat**（规则 148）；
+   **带中文标签的裁块按机位最坏横移 4%–8% 留边**（右 300px 左右），别在已裁图上只补 140px 试（规则 157）。
 6. **公式只用常见符号**：`= × % →` 可以；`⁻¹`、`²`、`㎡` 等上标先测，渲后抽帧看有没有豆腐块。
 7. **sub 显式换行**：每行 ≤14 字，别让“里 / 的 / 了”单独一行；只改
    `sub / big / extras / img / layout` 用 `patch_timeline.py`，不重配。
@@ -173,6 +178,9 @@ work/<创建日>_<slug>/
 | 六格漫画 / 九宫格整张进画面，每格看不清（v51） | `crop_panels.py` 逐格裁开（2× 升采样）→ 单格进 poster/card；`check_visual_mix.py` 新门禁（每格 <300px FAIL） | visual.md「多格漫画」；规则 129 |
 | 配图是塞满文字/图标的整版信息图，整张看不清、突出不了重点（v62） | `make_crops.py --init` → `crops.json` 逐块定坐标 → `make_crops.py --sheet` 一次目检；只改 `img` 不重配 | visual.md「v62」；规则 148–150 |
 | 裁切边缘露出邻区半行字 / 并排对照接缝有半字（v62） | `render.py preview <t>` + 成片 `ffmpeg -ss <t>` 抽帧；`diptych` 左右两块同时往中间收窄；只重出裁块再 `render.py parallel 6` | visual.md「v62 两个必踩的坑」；规则 150 |
+| 带中文标签的对照图右侧标签被机位裁掉（v65） | `render.py preview <t>` + 裁边缘核对图；从原图放宽裁块，或在裁块左右补边（左 140px、右 300px 起，按横移幅度调整） | structure.md 0.8；rules.md 规则 157 |
+| 用户指出开场有事实错误 / 自造了原文没有的设定（v65） | 把开头第 1 拍与原文对应句逐句比对，删掉所有原文没有的目标/场景/数字，首拍压到 20–25 字后重新冻稿、重配该 chunk | structure.md 0.8「原文口径核对」；rules.md 规则 154 |
+| 换词重配后首拍时长突然变长 / 切点连锁错位（v65） | 查 `audio/asr_times.json` 是否比 `timeline.json` 新；先 `align_asr2.py` 再 `build_audio_cont.py` → `check_cuts --fix` → `check_sync` | audio.md；rules.md 规则 155 |
 | Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
 | 某个字听起来断了 / 尾音像被吃掉 | `check_audio_tails.py` | audio.md（v49：段尾裁切） |
