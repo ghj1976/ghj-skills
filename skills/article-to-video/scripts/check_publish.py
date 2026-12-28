@@ -4,7 +4,8 @@
 为什么单做这个脚本：以前 `out/发布文案.md` 只有视频号/抖音一套（短标题 + 描述 + 话题 + 置顶评论），
 发布的人常常把同一串 `#话题1 #话题2 ...` 原样搬到 X，或者把带 16 字白名单限制的短标题直接当公众号标题。
 v64 起 `publish_copy_template.md` 在保留原五项的基础上，分别给出三平台可直接用的文案；
-v65 新增第九节微博（140 字折叠前见钩子、正文 ≤400 字、2–4 个 `#话题#`、主贴不带外链）。
+v65 新增第九节微博（140 字折叠前见钩子、正文 ≤400 字、2–4 个 `#话题#`、主贴不带外链）；
+v66 起微博节另需「微博标题」表（1 主推，可带备选），微博视频/图文标题栏上限 30 字（含标点空格逐字计）。
 本脚本只查各平台硬约束（X 加权字符 280、标签 ≤2、摘要 ≤54 字、标题上限 64 等），不替人判断文采。
 
 兼容性：
@@ -278,6 +279,29 @@ def check_file(path, strict=False):
         else:
             print("[SKIP] 未找到第九节 微博传播文案（v64 及以前的三平台格式，不强制）")
     else:
+        # 微博视频/图文发布页的标题栏硬上限 30 字（v66，规则 159）
+        wb_titles = table_titles(subsection(sec_wb, "微博标题"))
+        if not wb_titles:
+            msg = "缺少 `### 微博标题（≤30 字…）` 小节或表格内反引号标题（微博标题栏需 ≤30 字）"
+            if strict:
+                fail("微博标题：" + msg)
+            else:
+                warn("微博标题：" + msg + "（v65 旧格式兼容，非 --strict 只提醒）")
+        else:
+            if len(set(wb_titles)) != len(wb_titles):
+                fail("微博标题：表格里有重复标题")
+            for i, t in enumerate(wb_titles):
+                tag = "主推" if i == 0 else f"备选 {i}"
+                n = len(t)
+                if n > 30:
+                    fail(f"微博标题[{tag}]：{n} 字 > 30 字上限（含标点空格逐字计）：{t}")
+                elif URL_RE.search(t) or "#" in t:
+                    fail(f"微博标题[{tag}]：标题栏不要放 URL 或 #话题#（{t}）")
+                elif n < 8:
+                    warn(f"微博标题[{tag}]：只有 {n} 字，信息量偏少（建议 12–26 字，上限 30）：{t}")
+                else:
+                    ok(f"微博标题[{tag}]：{n} 字 ≤ 30（{t}）")
+
         for label, sub_name in [("微博主推", "主推微博"), ("微博备选", "备选微博")]:
             bs = blocks(subsection(sec_wb, sub_name))
             if len(bs) != 1:

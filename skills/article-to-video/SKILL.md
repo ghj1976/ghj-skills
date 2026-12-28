@@ -64,7 +64,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 
 18. **开场第一拍的每个设定都要在原文里找得到**：`ANCHOR` 词表只说明"观众认识这个词"，不是可以自造任务目标/场景/时间的许可证；写完第 1 拍逐句回查原文，首拍口播 20–25 字为宜、不超 28 字（规则 154，v65）。
 
-19. **改词就按新 ASR 重建时间轴，四平台文案各自按机制写**：换词重配后必须 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`，先拼轨会沿用旧切点；发布文案在 X 中文圈 / 订阅号 / 视频号之外再给微博（前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链），四套与成片同一口径（规则 155–156、158，v65）。
+19. **改词就按新 ASR 重建时间轴，四平台文案各自按机制写**：换词重配后必须 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`，先拼轨会沿用旧切点；发布文案在 X 中文圈 / 订阅号 / 视频号之外再给微博（**另给 ≤30 字标题栏表格，标题与正文分开填**；前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链），四套与成片同一口径（规则 155–156、158–159，v65/v66）。
 
 ## 开工
 
@@ -215,7 +215,7 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–153（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–159（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
