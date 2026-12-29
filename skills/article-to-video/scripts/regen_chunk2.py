@@ -183,6 +183,9 @@ def main():
     ap.add_argument("--max-rtf", type=float,
                     default=float(os.environ.get("VOX_MAX_RTF", "5")),
                     help="单个候选 生成耗时/音频时长 的上限倍率（v50 起默认 5；0=不限制）")
+    ap.add_argument("--max-neighbor-delta", type=float, default=10.0,
+                    help="候选与**相邻成品段**（chunk_{i-1}/chunk_{i+1}）整段 f0 的允许差（v68，默认 10Hz，"
+                         "与 check_voice_joint 的 ±10Hz 红线同源）；超了重罚且不许 --stop-on-ok 提前收")
     a = ap.parse_args()
     if a.stop_on_pass and not a.post:
         ap.error("--stop-on-pass 需要配 --post：否则量不到成品漂移和接缝读数")
@@ -240,6 +243,23 @@ def main():
             prev_y, prev_sr = sf.read(str(prev_file), dtype="float32")
             if prev_y.ndim > 1:
                 prev_y = prev_y.mean(1)
+        # v68：把"相邻成品段"的 f0 也量出来。此前 pick 只按 score（≈|f-tgt|）挑，
+        # 当一批种子全都不在目标窗口时，会挑一个离目标/离邻段都很远的（实测被挑中 237.4Hz，
+        # 与 ±10Hz 红线差 16Hz），clean 后直接 check_voice_joint FAIL，白烧一轮。
+        neigh = []
+        for j in (gi - 1, gi + 1):
+            if j < 0 or j >= n_groups:
+                continue
+            nf = base.AUD / f"chunk_{j}.wav"
+            if nf.exists():
+                try:
+                    v, _ = f0_windows(*load_wav(nf), min_tail=1.0)
+                    if np.isfinite(v):
+                        neigh.append((j, float(v)))
+                except Exception:
+                    pass
+        if neigh:
+            print("  相邻成品段 f0：" + "  ".join(f"chunk_{j}={v:.1f}" for j, v in neigh), flush=True)
         text = base.chunk_text(gi)
         cands = []
         pass_pick = None
@@ -275,13 +295,17 @@ def main():
                 score += 10.0 + (0.95 - seam) * 300
             elif seam is not None and seam < 0.965 and (seam6 is not None and seam6 < 0.975):
                 score += (0.965 - seam) * 80
+            nviol = sum(max(0.0, abs(f - nf) - a.max_neighbor_delta) for _, nf in neigh)
+            if nviol > 0:
+                score += 20.0 + nviol * 3.0          # v68：会把相邻接缝顶过 ±10Hz 的种子重罚
             if a.target_centroid is not None:
                 score += abs(c - a.target_centroid) / 120.0
             print(f"  chunk{gi} seed={seed:2d} f0={f:6.1f} centroid={c:5.0f} "
                   f"ltas={lc:.3f} 段内极差={drift:5.1f} rtf={rtf:.1f}x"
                   + (f" 接缝2.5s={seam:.3f}" if seam is not None else "")
                   + (f" 接缝6s={seam6:.3f}" if seam6 is not None else "")
-                  + f" score={score:6.2f}", flush=True)
+                  + f" score={score:6.2f}"
+                  + (f" 邻段超差={nviol:.1f}" if nviol > 0 else ""), flush=True)
             if not a.no_save:
                 sf.write(str(cand_dir / f"chunk_{gi}_seed{seed}.wav"), y, 48000, subtype="PCM_16")
                 record_candidate(cand_dir, gi, seed)
@@ -293,7 +317,7 @@ def main():
                       f"与现有 {len(other_f0s)} 段全片极差 ≤18Hz、漂移 {drift:.1f} ≤40Hz、"
                       f"LTAS {lc:.3f} ≥0.90、接缝通过）；选它并停本段后续 seed。", flush=True)
                 stop_now = True
-            if a.stop_on_ok and candidate_ok(f, tgt, drift, seam, seam6, a.ok_tol, a.max_drift):
+            if a.stop_on_ok and candidate_ok(f, tgt, drift, seam, seam6, a.ok_tol, a.max_drift) and nviol == 0:
                 print(f"  << STOP-OK：seed={seed} 已在目标 {tgt:.1f}±{a.ok_tol:.1f}Hz 窗口内，"
                       f"漂移={drift:.1f}、接缝通过；不再烧后续 seed。"
                       f"若全局极差还差一点，再对这段跑 tempo_sweep.py。", flush=True)
@@ -306,7 +330,27 @@ def main():
                 stop_now = True
             if stop_now:
                 break
-        best = pass_pick if pass_pick is not None else min(cands, key=lambda x: x[0])
+        if pass_pick is not None:
+            best = pass_pick
+        else:
+            # v68：没有候选落在目标窗口时，不能只按 score 选——score 里 drift/接缝的罚分
+            # 量级不一（实测 10.6 分那粒比 15 分的更差：离目标 10Hz、离邻段 16Hz）。
+            # 先保证"不破坏相邻接缝"，再保证"离目标尽量近"，最后才看 score。
+            def _pick_key(it):
+                _sc, _seed, _y, _f, _c, _lc = it
+                over = max(0.0, abs(_f - tgt) - a.ok_tol)
+                nv = sum(max(0.0, abs(_f - nf) - a.max_neighbor_delta) for _, nf in neigh)
+                return (nv > 0, over > 0, nv * 3.0 + over * 2.0 + _sc * 0.2)
+            best = min(cands, key=_pick_key) if cands else None
+            if best is not None:
+                _b = best
+                if abs(_b[3] - tgt) > a.ok_tol:
+                    print(f"  << 注意：没有候选落在目标 {tgt:.1f}±{a.ok_tol:.1f}Hz 窗口内，"
+                          f"按「邻段不超差 → 离目标最近」选了 seed={_b[1]}(f0={_b[3]:.1f})；"
+                          f"clean 后请先跑 check_voice_joint 再决定是否换文本/tempo。", flush=True)
+        if best is None:
+            print("  << 没有任何候选可用（模型没出音频或全部失败），本段跳过。", flush=True)
+            continue
         _, seed, y, f, c, lc = best
         out = base.AUD / f"chunk_{gi}_raw.wav"
         sf.write(str(out), y, 48000, subtype="PCM_16")

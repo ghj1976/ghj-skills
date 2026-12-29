@@ -44,6 +44,8 @@ TIMEOUT = 600
 # 阶段 → [(脚本, 参数)]。顺序就是打印顺序（pre → tts → audio → visual → final）。
 PHASES = [
     ("pre", [
+        # v68：事实口径在前——口播里的每条事实都要能在原文指回一句（facts.json；缺文件则 PASS 提醒）
+        ("check_facts.py", []),
         ("check_structure.py", []),
         ("check_hooks.py", []),
         ("check_flow.py", []),

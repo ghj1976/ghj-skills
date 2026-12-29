@@ -1358,3 +1358,33 @@ cps 用更长的 beat 时长做分母，立刻回到 6 字/秒级；合并后仍
 `troubleshooting.md` / `history.md` v65；`publish_copy_template.md` 与 `check_publish.py`
 新增第九节微博（前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链）。
 本片最终 1080×1920 / 150.86s / 36 拍，`check_all.py --all` 18 PASS / 0 FAIL / 0 SKIP。
+
+## v68：事实口径两轮返工与"选种按分数"的坑（2026-12-29 认知肥胖）
+
+**1. 原文没写的形态，补一个字都是自造设定。** 原文写「比对照组高48%」「比从没用过AI的对照组低17%」，
+只说对照组"没碰过AI"，没说什么场景、什么工具、多少人。第一轮改稿把它写成「三组：两组能用AI，
+一组只翻课本笔记」——"只翻课本笔记"这 6 个字原文没有，用户第二次抓到。规则：凡"角色在干什么"
+写不进原文句子的，一律不写；`forbidden` 里就把这类词列出来（`课本笔记 / 翻课本 / 只用课本 / 分成三组`）。
+量化：`check_facts.py` 对旧稿 5 项 FAIL，含 3 处 forbidden 命中 + 2 处自造数字（`百分之七十`）。
+
+**2. 改了口播却漏了同一块的面板 note。** 第一次改稿改了 `text` 和 KPI 的 `items[].l`，
+但 `extras.note` 还留着"三组——直接抄答案、只给提示、只用课本笔记"。观众在 39 秒看到的就是这行小字。
+规则 163：改口径先 grep 全部出口（text/sub/big/extras.note/items/quote/结构卡/钩子清单/4 平台文案/README），
+再动 TTS。`解说稿.md`、`subtitles.srt` 不用手改，`check_cuts --fix` 用新 ASR 重建。
+
+**3. `regen_chunk2 --stop-on-ok` 没候选落窗时，旧逻辑按 `min(score)` 挑。**
+实测 `--seeds 27,28,29,20 --target 248 --ok-tol 2.5` 四个候选全不在窗内，`score` 最低的是
+seed27（f0=237.4，离目标 10.6Hz、离邻段 16Hz）——clean 后 `check_voice_joint` 会直接 FAIL。
+v68 起 `--max-neighbor-delta 10`：相邻段 f0 超差重罚 +20+3×超差、不许 `--stop-on-ok` 提前收；
+无候选落窗时按「邻段不超差 → 离目标最近」选并打印告警。
+
+**4. 同 seed 同文本 f0 也会抖 ±1Hz 级。** seed24 两次：253.5 → 254.3（第二次 +10.1Hz 顶线 FAIL）。
+记录 seed 时要连 f0 一起记；复现失败就换 seed，别把上次的 f0 当保证。
+
+**5. `pitch_tune` 收不动 6Hz。** chunk_1 253.5Hz → 目标 247.5 需 0.9762x（-2.4%，在 ±4% 内），
+3 次迭代落不到目标，按设计拒写（"不改文件"）。±2Hz 以内才指望它；再大换 seed 或 `tempo_sweep`。
+
+**6. `tts_preflight.sh --strict` 在 Windows 上会因 `nvidia-smi` 把所有用过 GPU 的桌面应用列成 `[N/A]`**
+而误报显存占用——看 `nvidia-smi` 的 used/total（本机 2.3GB/16GB、利用率 9%）自行判断，
+别因此停在门口。全片耗时账：两轮返工 ≈ 每轮 40 分钟，其中 TTS 重配 8–12 分钟、渲染 1 分钟，
+其余是对齐/切点/门禁/文档；**这两轮本可以靠 `facts.json` + 一次改全链省掉一整轮**。

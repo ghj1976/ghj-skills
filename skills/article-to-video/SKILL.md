@@ -28,7 +28,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 |---|---|---|---|
 | 开工 | 建 `work/<创建日>_<slug>/`、落图、字数→时长预估 | [workflow.md](references/workflow.md) | `article_prep.py` |
 | 0 素材 | 图片映射、量空白边、参考视频镜头区间、事件帧；**整版信息图先裁局部** | [workflow.md](references/workflow.md) / [visual.md](references/visual.md) v62 | `image_margins.py` / `video_sheet.py` / `make_crops.py` |
-| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子并**逐句核对开场口径**，定 6 拍开场；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) | `check_hooks.py` |
+| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子并**逐句核对开场口径**，定 6 拍开场；**写 `facts.json`**（事实→原文引文，v68）；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) / [workflow.md](references/workflow.md) 阶段 0.5 | `check_hooks.py` + `check_facts.py` |
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
 | **1.5 冻稿** | `mock_timeline.py` → `check_all --phase pre` 全过 → `freeze_script.py` 上文本锁 | [audio.md](references/audio.md) | 锁文件 + 之后改 text 会被 `tts_chunks` 拒绝 |
@@ -66,6 +66,8 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 
 19. **改词就按新 ASR 重建时间轴，四平台文案各自按机制写**：换词重配后必须 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`，先拼轨会沿用旧切点；发布文案在 X 中文圈 / 订阅号 / 视频号之外再给微博（**另给 ≤30 字标题栏表格，标题与正文分开填**；前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链），四套与成片同一口径（规则 155–156、158–159，v65/v66）。
 
+20. **事实写进 `facts.json`，改口径一次改全链（v68）**：每条要出口的事实都落到 `facts.json`（`source` 原文引文 / `forbidden` "一具象就出错"的词 / `must` 必须保留的口径），`check_facts.py` 在 `pre` 阶段拦住"原文没有的设定/数字"；**原文没写的形态（角色在干什么、场景、工具、人数分布）一律不补**——把"没碰过AI的对照组"写成"只翻课本笔记"就是这样错的。用户指出一句不对时：先改 `facts.json`，再 grep 同一条表述的**所有出口**（`text/sub/big/extras.note/items/结构卡/钩子清单/发布文案四平台/README`），一次改完再重录受影响的那一个 chunk（规则 162–163）。
+
 ## 开工
 
 ```bash
@@ -101,7 +103,9 @@ TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU
 若用户明确要求 Qwen3-TTS（在 `project_config.py` 写 `TTS_BACKEND="qwen"`），才走 Qwen 备用链路：
 用已验证的纪录片 `INSTRUCT`，整段后三关、`qwen_regen.py` 补种，`tts_probe.py` 对 Qwen 只作参考（规则 141–145）。
 
-## 开工前 5 分钟：先勾掉这 8 条（v63）
+## 开工前 5 分钟：先勾掉这 9 条（v63/v68）
+
+0. **事实先落账**：项目根目录写 `facts.json`（每条要出口的事实 → 原文逐字引文；`forbidden` 放"一具象就出错"的词），`check_facts.py` 已在 `pre` 里；原文没写的形态一律不补（v68 规则 162）。
 
 1. **文本预算按 5.8 字/秒**：单章 ≤220 字（≈38s）、开场 ≤140 字（≈24s）。
    `mock_timeline.py` 后立刻跑 `check_visual_mix.py` + `check_text_gap.py`，不等渲染。
@@ -154,6 +158,7 @@ work/<创建日>_<slug>/
   out/                # timeline.json / narration.wav / 成片 / 字幕 / 结构卡.md / 发布文案.md
   out/script_freeze.json  # freeze_script.py 写的口播文本锁（改 text 会被 tts_chunks 拦）
   run_env.sh          # 环境变量（VIDEO_* 进 WSLENV）
+  facts.json          # 事实口径账本（v68，check_facts.py 读它）
   README.md           # 参数、配图理由、重跑命令、口径边界
 ```
 
@@ -180,6 +185,7 @@ work/<创建日>_<slug>/
 | 裁切边缘露出邻区半行字 / 并排对照接缝有半字（v62） | `render.py preview <t>` + 成片 `ffmpeg -ss <t>` 抽帧；`diptych` 左右两块同时往中间收窄；只重出裁块再 `render.py parallel 6` | visual.md「v62 两个必踩的坑」；规则 150 |
 | 带中文标签的对照图右侧标签被机位裁掉（v65） | `render.py preview <t>` + 裁边缘核对图；从原图放宽裁块，或在裁块左右补边（左 140px、右 300px 起，按横移幅度调整） | structure.md 0.8；rules.md 规则 157 |
 | 用户指出开场有事实错误 / 自造了原文没有的设定（v65） | 把开头第 1 拍与原文对应句逐句比对，删掉所有原文没有的目标/场景/数字，首拍压到 20–25 字后重新冻稿、重配该 chunk | structure.md 0.8「原文口径核对」；rules.md 规则 154 |
+| 用户说某句说法不对 / 原文没这个分组或角色（v68） | 先写/改 `facts.json`（新错词进 `forbidden`）→ `check_facts.py` → grep 这条表述的全部出口一次改完（口播/字幕/大字/KPI note/结构卡/钩子清单/四平台文案/README）→ 只重录受影响 chunk | workflow.md 阶段 0.5；rules.md 规则 162–163 |
 | 换词重配后首拍时长突然变长 / 切点连锁错位（v65） | 查 `audio/asr_times.json` 是否比 `timeline.json` 新；先 `align_asr2.py` 再 `build_audio_cont.py` → `check_cuts --fix` → `check_sync` | audio.md；rules.md 规则 155 |
 | Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
@@ -216,7 +222,7 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–159（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–164（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
