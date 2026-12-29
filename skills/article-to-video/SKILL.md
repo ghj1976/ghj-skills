@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、开场自造原文没有的设定、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号 / 微博四平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、开场自造原文没有的设定、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号 / 微博 / 抖音五平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -37,7 +37,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 | 4 对齐 | ASR 词级 → `timeline.json`、切点三关 | [audio.md](references/audio.md) | `check_cuts` → `check_sync` |
 | **4b 渲前锁定** | 切点定稿后，音色/音频/画面一起再跑一遍 | [audio.md](references/audio.md) | `check_all.py --phase pre_render` |
 | 5 渲染 | 版式、配图、机位运动、封面；裁块边缘半行字目检 | [visual.md](references/visual.md) | `check_visual_mix` + `check_text_gap` + 抽帧 |
-| 6 交付 | 发布文案（基础五项 + X 中文圈 / 订阅号 / 视频号 / 微博四套分发）、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all`（含 `check_title` + `check_publish`） |
+| 6 交付 | 发布文案（基础五项 + X 中文圈 / 订阅号 / 视频号 / 微博 / 抖音五套分发）、封面、README、对照图 | [gates.md](references/gates.md) | `check_all.py --all`（含 `check_title` + `check_publish`） |
 
 顺序是有代价教训的：**结构卡定稿前不配音，音频定稿前不渲整片**（v34 白渲 3.4 分钟）。
 唯一可以晚做的是画面——只改 `img/layout` 时走 `patch_timeline.py`，不重配。
@@ -64,9 +64,9 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 
 18. **开场第一拍的每个设定都要在原文里找得到**：`ANCHOR` 词表只说明"观众认识这个词"，不是可以自造任务目标/场景/时间的许可证；写完第 1 拍逐句回查原文，首拍口播 20–25 字为宜、不超 28 字（规则 154，v65）。
 
-19. **改词就按新 ASR 重建时间轴，四平台文案各自按机制写**：换词重配后必须 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`，先拼轨会沿用旧切点；发布文案在 X 中文圈 / 订阅号 / 视频号之外再给微博（**另给 ≤30 字标题栏表格，标题与正文分开填**；前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链），四套与成片同一口径（规则 155–156、158–159，v65/v66）。
+19. **改词就按新 ASR 重建时间轴，五平台文案各自按机制写**：换词重配后必须 `clean → 三关 → align_asr2 → build_audio_cont → check_cuts --fix → check_sync`，先拼轨会沿用旧切点；发布文案在 X 中文圈 / 订阅号 / 视频号之外再给微博（**另给 ≤30 字标题栏表格，标题与正文分开填**；前 140 字见反差、≤400 字、2–4 个 `#话题#`、主贴不带外链）与抖音（描述首行标题 ≤30 字、作品描述 ≤200 字/前 60 字见反差、3–5 个 `#话题`、置顶评论 + 自评 2 条、无导流词），五套与成片同一口径（规则 155–156、158–159、165，v65/v66/v69）。
 
-20. **事实写进 `facts.json`，改口径一次改全链（v68）**：每条要出口的事实都落到 `facts.json`（`source` 原文引文 / `forbidden` "一具象就出错"的词 / `must` 必须保留的口径），`check_facts.py` 在 `pre` 阶段拦住"原文没有的设定/数字"；**原文没写的形态（角色在干什么、场景、工具、人数分布）一律不补**——把"没碰过AI的对照组"写成"只翻课本笔记"就是这样错的。用户指出一句不对时：先改 `facts.json`，再 grep 同一条表述的**所有出口**（`text/sub/big/extras.note/items/结构卡/钩子清单/发布文案四平台/README`），一次改完再重录受影响的那一个 chunk（规则 162–163）。
+20. **事实写进 `facts.json`，改口径一次改全链（v68）**：每条要出口的事实都落到 `facts.json`（`source` 原文引文 / `forbidden` "一具象就出错"的词 / `must` 必须保留的口径），`check_facts.py` 在 `pre` 阶段拦住"原文没有的设定/数字"；**原文没写的形态（角色在干什么、场景、工具、人数分布）一律不补**——把"没碰过AI的对照组"写成"只翻课本笔记"就是这样错的。用户指出一句不对时：先改 `facts.json`，再 grep 同一条表述的**所有出口**（`text/sub/big/extras.note/items/结构卡/钩子清单/发布文案五平台/README`），一次改完再重录受影响的那一个 chunk（规则 162–163）。
 
 ## 开工
 
@@ -185,7 +185,7 @@ work/<创建日>_<slug>/
 | 裁切边缘露出邻区半行字 / 并排对照接缝有半字（v62） | `render.py preview <t>` + 成片 `ffmpeg -ss <t>` 抽帧；`diptych` 左右两块同时往中间收窄；只重出裁块再 `render.py parallel 6` | visual.md「v62 两个必踩的坑」；规则 150 |
 | 带中文标签的对照图右侧标签被机位裁掉（v65） | `render.py preview <t>` + 裁边缘核对图；从原图放宽裁块，或在裁块左右补边（左 140px、右 300px 起，按横移幅度调整） | structure.md 0.8；rules.md 规则 157 |
 | 用户指出开场有事实错误 / 自造了原文没有的设定（v65） | 把开头第 1 拍与原文对应句逐句比对，删掉所有原文没有的目标/场景/数字，首拍压到 20–25 字后重新冻稿、重配该 chunk | structure.md 0.8「原文口径核对」；rules.md 规则 154 |
-| 用户说某句说法不对 / 原文没这个分组或角色（v68） | 先写/改 `facts.json`（新错词进 `forbidden`）→ `check_facts.py` → grep 这条表述的全部出口一次改完（口播/字幕/大字/KPI note/结构卡/钩子清单/四平台文案/README）→ 只重录受影响 chunk | workflow.md 阶段 0.5；rules.md 规则 162–163 |
+| 用户说某句说法不对 / 原文没这个分组或角色（v68） | 先写/改 `facts.json`（新错词进 `forbidden`）→ `check_facts.py` → grep 这条表述的全部出口一次改完（口播/字幕/大字/KPI note/结构卡/钩子清单/五平台文案/README）→ 只重录受影响 chunk | workflow.md 阶段 0.5；rules.md 规则 162–163 |
 | 换词重配后首拍时长突然变长 / 切点连锁错位（v65） | 查 `audio/asr_times.json` 是否比 `timeline.json` 新；先 `align_asr2.py` 再 `build_audio_cont.py` → `check_cuts --fix` → `check_sync` | audio.md；rules.md 规则 155 |
 | Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |

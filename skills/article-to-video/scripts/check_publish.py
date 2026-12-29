@@ -1,18 +1,21 @@
 # -*- coding: utf-8 -*-
-"""四平台发布文案门禁：X 中文圈、订阅号、视频号、微博（第六节至第九节）。
+"""五平台发布文案门禁：X 中文圈、订阅号、视频号、微博、抖音（第六节至第十节）。
 
 为什么单做这个脚本：以前 `out/发布文案.md` 只有视频号/抖音一套（短标题 + 描述 + 话题 + 置顶评论），
 发布的人常常把同一串 `#话题1 #话题2 ...` 原样搬到 X，或者把带 16 字白名单限制的短标题直接当公众号标题。
-v64 起 `publish_copy_template.md` 在保留原五项的基础上，分别给出三平台可直接用的文案；
+v64 起 `publish_copy_template.md` 在保留原五项的基础上，分别给出各平台可直接用的文案；
 v65 新增第九节微博（140 字折叠前见钩子、正文 ≤400 字、2–4 个 `#话题#`、主贴不带外链）；
-v66 起微博节另需「微博标题」表（1 主推，可带备选），微博视频/图文标题栏上限 30 字（含标点空格逐字计）。
+v66 起微博节另需「微博标题」表（1 主推，可带备选），微博视频/图文标题栏上限 30 字（含标点空格逐字计）；
+v69 新增第十节抖音（描述首行标题 ≤30 字、作品描述 ≤1000 硬上限/实用 ≤200、前 60 字见反差、
+`#话题` 3–5 个、置顶评论 + 自评 2 条、不带外链与导流词）。
 本脚本只查各平台硬约束（X 加权字符 280、标签 ≤2、摘要 ≤54 字、标题上限 64 等），不替人判断文采。
 
 兼容性：
 - 老项目没有这个脚本 → `check_all.py` 自动 SKIP（不会 FAIL）。
 - 老项目拷了新脚本，但 `out/发布文案.md` 仍是旧格式（没有第六节 X 中文圈）→ 默认打印 SKIP 并退出 0；
-  传 `--strict` 可要求必须填齐四节（适合新项目交付自查）。
-- v64 的三平台文案没有第九节微博 → 默认打印 SKIP 并退出 0，`--strict` 要求补上微博节。
+  传 `--strict` 可要求必须填齐五节（适合新项目交付自查）。
+- v64 的三平台文案没有第九节微博 → 默认打印 SKIP 并退出 0，`--strict` 要求补上微博节；
+  v68 的四平台文案没有第十节抖音 → 默认打印 SKIP 并退出 0，`--strict` 要求补上抖音节。
 
 用法：
   python check_publish.py --file out/发布文案.md
@@ -28,6 +31,7 @@ from skill_common import exit_code
 URL_RE = re.compile(r"https?://\S+|www\.\S+")
 TAG_RE = re.compile(r"#([^\s#，。、？！：；\"'“”‘’（）()]+)")
 WEIBO_TOPIC_RE = re.compile(r"#([^#\n]{1,30})#")
+DY_DRAIN_RE = re.compile(r"微信|加V|加v|私信|主页链接|扫码|联系方式|领取")
 CODE_RE = re.compile(r"```[^\n`]*\n(.*?)```", re.S)
 SEP_RE = re.compile(r"^\s*-{3,}\s*$", re.M)
 
@@ -109,10 +113,10 @@ def check_file(path, strict=False):
     sec_x = section(text, "六", "X")
     if sec_x is None:
         if strict:
-            print("[FAIL] 缺少 `## 六、X 中文圈传播文案`（--strict 模式要求三平台齐全）")
+            print("[FAIL] 缺少 `## 六、X 中文圈传播文案`（--strict 模式要求五平台齐全）")
             print("RESULT: FAIL")
             return False
-        print("[SKIP] 未找到第六节 X 中文圈传播文案（旧版发布文案格式，不强制三平台小节）")
+        print("[SKIP] 未找到第六节 X 中文圈传播文案（旧版发布文案格式，不强制五平台小节）")
         print("RESULT: PASS")
         return True
 
@@ -275,7 +279,7 @@ def check_file(path, strict=False):
     sec_wb = section(text, "九", "微博")
     if sec_wb is None:
         if strict:
-            fail("缺少 `## 九、微博传播文案`（--strict 模式要求四平台齐全）")
+            fail("缺少 `## 九、微博传播文案`（--strict 模式要求五平台齐全）")
         else:
             print("[SKIP] 未找到第九节 微博传播文案（v64 及以前的三平台格式，不强制）")
     else:
@@ -346,15 +350,99 @@ def check_file(path, strict=False):
             elif n > 600:
                 warn(f"微博评论区自评第 {i} 条：{n} 字偏长（建议 ≤600）")
 
+    # ---- 十、抖音（v69）----
+    sec_dy = section(text, "十", "抖音")
+    if sec_dy is None:
+        if strict:
+            fail("缺少 `## 十、抖音传播文案`（--strict 模式要求五平台齐全）")
+        else:
+            print("[SKIP] 未找到第十节 抖音传播文案（v68 及以前的四平台格式，不强制）")
+    else:
+        dy_titles = table_titles(subsection(sec_dy, "抖音标题"))
+        if len(dy_titles) < 3:
+            fail(f"抖音标题：需 1 主推 + 2 备选共 3 条（表格反引号包住，当前 {len(dy_titles)} 条）")
+        if len(set(dy_titles)) != len(dy_titles):
+            fail("抖音标题：表格里有重复标题")
+        for i, t in enumerate(dy_titles):
+            tag = "主推" if i == 0 else f"备选 {i}"
+            n = len(t)
+            if n > 30:
+                fail(f"抖音标题[{tag}]：{n} 字 > 30 字（手机信息流两行内易折行折叠）：{t}")
+            elif URL_RE.search(t) or "#" in t:
+                fail(f"抖音标题[{tag}]：标题里不要放 URL 或 #话题#（{t}）")
+            elif n < 8:
+                warn(f"抖音标题[{tag}]：只有 {n} 字，信息量偏少（建议 12–30 字）：{t}")
+            else:
+                ok(f"抖音标题[{tag}]：{n} 字 ≤ 30（{t}）")
+
+        for label, sub_name in [("抖音作品描述主推", "作品描述（主推"), ("抖音作品描述备选", "作品描述（备选")]:
+            bs = blocks(subsection(sec_dy, sub_name))
+            if len(bs) != 1:
+                fail(f"{label}：应有 1 个代码块，实际 {len(bs)} 个")
+                continue
+            t = bs[0]
+            n = len(compact(t))
+            if n > 1000:
+                fail(f"{label}：{n} 字 > 抖音作品文字硬上限 1000（含话题与 @）")
+            elif n > 200:
+                warn(f"{label}：{n} 字 > 200，信息流会折叠（建议 ≤200 字，硬上限 1000）")
+            else:
+                ok(f"{label}：{n} 字 ≤ 200")
+
+            # 前 60 字去掉 #话题 后必须立住反差（信息流前两行约 38 字）
+            lead = compact(t)[:60]
+            lead_wo_tags = re.sub(r"#[^\s#]+", "", lead)
+            if len(lead_wo_tags) < 40:
+                fail(f"{label}：前 60 字内实质内容只有 {len(lead_wo_tags)} 字（<40），折叠前立不住钩子")
+            else:
+                ok(f"{label}：前 60 字内实质内容 {len(lead_wo_tags)} 字")
+
+            tags = hashtags(t)
+            if len(tags) > 5:
+                fail(f"{label}：#话题 {len(tags)} 个 > 5（抖音联想气泡观察到的上限）")
+            elif len(tags) < 3:
+                warn(f"{label}：#话题 {len(tags)} 个（建议 3–5 个，1 大词 + 2–3 垂类 + 1 人群）")
+            else:
+                ok(f"{label}：#话题 {len(tags)} 个（3–5 区间）")
+            if URL_RE.search(t):
+                warn(f"{label}：描述里带了站外链接（易限流），口径与出处放评论区自评")
+            drain = DY_DRAIN_RE.findall(t)
+            if drain:
+                warn(f"{label}：含导流词 {sorted(set(drain))}（抖音标题/描述/话题不建议放联系方式或站外引导）")
+
+        bs = blocks(subsection(sec_dy, "置顶评论"))
+        if len(bs) != 1:
+            fail(f"抖音置顶评论：应有 1 个代码块，实际 {len(bs)} 个")
+        else:
+            n = len(compact(bs[0]))
+            if n > 1000:
+                fail(f"抖音置顶评论：{n} 字 > 1000")
+            elif n > 200:
+                warn(f"抖音置顶评论：{n} 字偏长（建议 ≤200，抛一个具体可答的问题）")
+            else:
+                ok(f"抖音置顶评论：{n} 字")
+
+        items = sep_parts(subsection(sec_dy, "评论区自评"))
+        if len(items) < 2:
+            fail(f"抖音评论区自评：需要 2 条并用 `---` 分隔（当前 {len(items)} 条）")
+        else:
+            ok(f"抖音评论区自评：共 {len(items)} 条")
+        for i, t in enumerate(items, 1):
+            n = len(compact(t))
+            if n > 1000:
+                fail(f"抖音评论区自评第 {i} 条：{n} 字 > 1000")
+            elif n > 400:
+                warn(f"抖音评论区自评第 {i} 条：{n} 字偏长（建议 ≤400）")
+
     print(f"\n汇总：FAIL {n_fail} · WARN {n_warn}")
     print("RESULT: FAIL" if n_fail else "RESULT: PASS")
     return n_fail == 0
 
 
 def main():
-    ap = argparse.ArgumentParser(description="检查发布文案里 X 中文圈 / 订阅号 / 视频号 / 微博四节的平台硬约束")
+    ap = argparse.ArgumentParser(description="检查发布文案里 X 中文圈 / 订阅号 / 视频号 / 微博 / 抖音五节的平台硬约束")
     ap.add_argument("--file", default="out/发布文案.md", help="默认 out/发布文案.md")
-    ap.add_argument("--strict", action="store_true", help="缺第六节或第九节也不放过（旧格式默认 SKIP）")
+    ap.add_argument("--strict", action="store_true", help="缺第六节 / 第九节 / 第十节也不放过（旧格式默认 SKIP）")
     a = ap.parse_args()
     ok = check_file(a.file, strict=a.strict)
     return exit_code(ok)
