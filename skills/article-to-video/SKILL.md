@@ -1,6 +1,6 @@
 ---
 name: article-to-video
-description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、开场自造原文没有的设定、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号 / 微博 / 抖音五平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
+description: 把 Markdown 文章（尤其中文公众号）做成带解说的短视频：给一个文章地址（Windows/WSL 路径、公众号链接）就能开工——VoxCPM2 本地 GPU 参考音克隆长段配音（默认内置参考音 q1；也可切 Qwen3-TTS 1.7B 预置音色）、文章配图与原片 B-roll、连续音频、ASR 词级对齐字幕、手机优先的竖屏/横屏动态画面；也用于返工：开头不吸引人/容易划走、开场自造原文没有的设定、**中间平铺直叙、隔十几秒没有新钩子、推进不吸引人容易弃读（v73）**、说三件事却讲了七件、中间跳跃突然换话题、不熟的人听着像素材拼接、图和话对不上（太早/太晚）、全是文字像 PPT、关键证据用文字说服力差、声音像叠在一起或中途换了个人、竖屏素材显示不全、卡顿冻结断音、只有一条十几秒原片、只有配图没有原片、工作区整理、发布文案与标题字符门禁（X 中文圈 / 订阅号 / 视频号 / 微博 / 抖音五平台分发文案）、切换镜头画面跳一下（尤其同一张图连拍）、文章配图是信息密集整版图想截取局部突出话术重点。article-to-video / MD → 视频。
 ---
 
 # 文章 → 解说视频
@@ -28,7 +28,7 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 |---|---|---|---|
 | 开工 | 建 `work/<创建日>_<slug>/`、落图、字数→时长预估 | [workflow.md](references/workflow.md) | `article_prep.py` |
 | 0 素材 | 图片映射、量空白边、参考视频镜头区间、事件帧；**整版信息图先裁局部** | [workflow.md](references/workflow.md) / [visual.md](references/visual.md) v62 | `image_margins.py` / `video_sheet.py` / `make_crops.py` |
-| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子并**逐句核对开场口径**，定 6 拍开场；**写 `facts.json`**（事实→原文引文，v68）；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) / [workflow.md](references/workflow.md) 阶段 0.5 | `check_hooks.py` + `check_facts.py` |
+| **0.8 钩子（默认必做）** | 从原文抄 ≥3 条钩子并**逐句核对开场口径**，定 6 拍开场；**写 `facts.json`**（事实→原文引文，v68）；**排全片 `hook_ladder` 钩子梯子**（每章首尾 + 章内每 2–4 拍一条，v73）；八卦/名单片再埋 1 条可回收悬念 | [structure.md](references/structure.md) / [workflow.md](references/workflow.md) 阶段 0.5 | `check_hooks.py` + `check_hook_gap.py` + `check_facts.py` |
 | **0.9 结构** | 结构卡：一章一问、`groups` 装得下每章、`cast`/时间线/报号 | [structure.md](references/structure.md) | `check_structure.py --card` + `check_structure.py` |
 | 1 脚本 | 35–50 个 beat、≥8 种版式 | [workflow.md](references/workflow.md) | `check_flow` / `check_plain` / `check_pauses --no-audio` |
 | **1.5 冻稿** | `mock_timeline.py` → `check_all --phase pre` 全过 → `freeze_script.py` 上文本锁 | [audio.md](references/audio.md) | 锁文件 + 之后改 text 会被 `tts_chunks` 拒绝 |
@@ -75,6 +75,8 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 23. **外部补充事实显式登记，不伪造原文引文（v70）**：原文没写、但经公开报道核实且用户要求呈现的关键事实，在 `facts.json` 标 `source_type: "supplement"` + `citation`，并在 `README.md` 口径边界逐字登记出处；`check_facts.py` 对普通 claim 仍按原文逐字校验，对 supplement 校验 README 登记（规则 169）。
 
 24. **多音字缩略词一律写成无歧义完整词（v71）**：口播里不许出现「重布」这类未成词的两字缩写（TTS 念 zhòng bù），写成原文已有的「重新布线」（chóng xīn bù xiàn）；`check_pron.py` 已在 `pre` 阶段拦截 `重+布/铺/涂/贴/焊`，`sub` 同步改齐，改完只重配受影响 chunk 并复跑音色三关（规则 170）。
+
+25. **钩子不是开场专利：全片是一条钩子梯子（v73）**：`check_hooks` 只管前 15 秒，留不留得住 20–50 秒没有门禁在管。`STRUCTURE["hook_ladder"]` 逐拍登记全片钩子（章首接住上一章章末钩、章内每 2–4 拍升级一次、章末抛出新问题），`check_hook_gap.py` 在 `pre` 阶段拦：梯子 <8 条、某章 <2 条、章首 2 拍 / 章末 2 拍没钩子、正文相邻钩子间隔 >18s（>12s 提醒）都不过。章内写成**递进链**（「更魔幻的是 → 更打脸的是 → 士官一敲键盘全试出来了」），别把事实排成并列清单；改完要重配就只重配受影响 chunk，整稿改版先备份 v1 到 `out/v1_backup/`（规则 171–173）。
 
 ## 开工
 
@@ -176,6 +178,7 @@ work/<创建日>_<slug>/
 |---|---|---|
 | 开头不吸引人 / 容易划走 / 太正式不好玩 | `check_hooks.py` | structure.md 阶段 0.8（含 v41 八卦体/悬念）… visual.md 开场铁律 |
 | 开头铺了 25 秒背景还没进正题 / 前 3 秒没反差 | `check_flow.py`（开场 >20s WARN / >26s FAIL） | structure.md 0.8 的 v42 补丁 |
+| 推进太平 / 隔十几秒没有新钩子 / 像在念清单，容易弃读（v73） | `check_hook_gap.py`（梯子条数、章首章末、正文最大间隔 ≤18s） | structure.md 0.8 第八节；rules.md 规则 171–173 |
 | 开头只有钩子、观众不知道“它”是谁/在哪试 | `check_flow.py` 看开场时长；人工补名称/地址/能力边界 | structure.md 0.8 第七节（v47：背景和钩子一起在场） |
 | 说三件事却讲了好几个 / 就两层后面讲好多 | `check_structure.py --card` | structure.md 阶段 0.9 |
 | 中间跳跃 / 突然换话题 | `check_structure.py`（handoff） | structure.md 0.9 三点七 |
@@ -234,11 +237,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–170（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–173（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v71 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v73 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

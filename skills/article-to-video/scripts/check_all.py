@@ -48,6 +48,8 @@ PHASES = [
         ("check_facts.py", []),
         ("check_structure.py", []),
         ("check_hooks.py", []),
+        # v73：钩子梯子——钩子不只在开场，正文每 8–12 秒要有一个新钩子，章首接住、章末抛出
+        ("check_hook_gap.py", []),
         ("check_flow.py", []),
         ("check_plain.py", []),
         # v71：多音字缩略词（重布→zhòng bù）读错，改写成无歧义说法再配音
