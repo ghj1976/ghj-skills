@@ -27,6 +27,9 @@ facts.json 长这样（项目根目录，和 script_data.py 同级）：
       {"id": "48%", "source": ["比对照组高48%"], "must": ["百分之四十八|48%"]}
     ]
   }
+原文没写、但经公开报道核实的关键事实（如用户要求呈现的根本性修复方案）不许塞进 source 假装原文有，
+改用 {"id": "...", "source_type": "supplement", "citation": "<出处标识>", "must": [...]}，
+并在 README.md 口径边界逐字登记该 citation；脚本只校验登记，不替你核实报道真伪（规则 169）。
 没有 facts.json 时 PASS 但大声提醒（老项目不拦；新项目开工就写一份，见 workflow.md）。
 
 用法：
@@ -154,12 +157,24 @@ def main():
 
     print(f"原文：{art_p.name}（归一化后 {len(art)} 字）  口播/画面文本：{len(spoken)} 处  claim：{len(claims)} 条")
 
-    # 1) 出处引文必须在原文里
+    # 1) 出处引文必须在原文里；外部补充事实必须显式登记出处（规则 169）
+    readme = (proj / "README.md").read_text(encoding="utf-8", errors="ignore") \
+        if (proj / "README.md").exists() else ""
     for c in claims:
         cid = c.get("id", "?")
-        for q in c.get("source", []):
-            if norm(q) not in art:
-                fails.append(f"[{cid}] 出处引文在原文找不到：{q!r}（口播里的事实必须有原文句子兜底）")
+        if c.get("source_type") == "supplement":
+            cite = (c.get("citation") or "").strip()
+            if not cite or cite not in readme:
+                fails.append(
+                    f"[{cid}] 外部补充事实未在 README.md 登记出处（citation={cite!r}）："
+                    "原文没写的事实不能混进 source 假装原文有，必须在 README 写明来源与口径边界"
+                )
+            else:
+                print(f"  [supplement] {cid}：原文未写，已登记外部出处 → {cite}")
+        else:
+            for q in c.get("source", []):
+                if norm(q) not in art:
+                    fails.append(f"[{cid}] 出处引文在原文找不到：{q!r}（口播里的事实必须有原文句子兜底）")
         for pat in c.get("must", []):
             if not re.search(pat, blob):
                 fails.append(f"[{cid}] 该说的口径没出现：/{pat}/（片子和发布文案里都没有）")

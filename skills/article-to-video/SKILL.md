@@ -68,6 +68,12 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 
 20. **事实写进 `facts.json`，改口径一次改全链（v68）**：每条要出口的事实都落到 `facts.json`（`source` 原文引文 / `forbidden` "一具象就出错"的词 / `must` 必须保留的口径），`check_facts.py` 在 `pre` 阶段拦住"原文没有的设定/数字"；**原文没写的形态（角色在干什么、场景、工具、人数分布）一律不补**——把"没碰过AI的对照组"写成"只翻课本笔记"就是这样错的。用户指出一句不对时：先改 `facts.json`，再 grep 同一条表述的**所有出口**（`text/sub/big/extras.note/items/结构卡/钩子清单/发布文案五平台/README`），一次改完再重录受影响的那一个 chunk（规则 162–163）。
 
+21. **面向普通人 ≠ 猎奇化，原文的类比清单不许当事实口播（v70）**：原文拿高档/猎奇配置打比方时，只转述它的工程含义，不把名词串搬进口播与大字（ shower / spa / casino 类比 → 「大空间 + 航司定制 + 整套客舱系统预装」）；这类词写进 `facts.json` 的 `forbidden` 拦住（规则 166）。
+
+22. **核心机制点名、修复方案分层（v70）**：标题/梗说「软件版本打架」时，开场前 25 秒必须点名具体软件与版本，正文讲清不兼容与失真机制；事故/返工类成片必须把「现场止血」与「根治重做」两层都讲全，不能只留手工补丁（规则 167–168）。
+
+23. **外部补充事实显式登记，不伪造原文引文（v70）**：原文没写、但经公开报道核实且用户要求呈现的关键事实，在 `facts.json` 标 `source_type: "supplement"` + `citation`，并在 `README.md` 口径边界逐字登记出处；`check_facts.py` 对普通 claim 仍按原文逐字校验，对 supplement 校验 README 登记（规则 169）。
+
 ## 开工
 
 ```bash
@@ -105,7 +111,7 @@ TTS 前先跑 `bash scripts/tts_preflight.sh --strict`（杀干净后台 CPU/GPU
 
 ## 开工前 5 分钟：先勾掉这 9 条（v63/v68）
 
-0. **事实先落账**：项目根目录写 `facts.json`（每条要出口的事实 → 原文逐字引文；`forbidden` 放"一具象就出错"的词），`check_facts.py` 已在 `pre` 里；原文没写的形态一律不补（v68 规则 162）。
+0. **事实先落账**：项目根目录写 `facts.json`（每条要出口的事实 → 原文逐字引文；`forbidden` 放"一具象就出错"的词和猎奇类比名词；`must` 锁住核心软件/机制/根治方案的口径），`check_facts.py` 已在 `pre` 里；原文没写的形态一律不补，确需外部补充走 `source_type: supplement` + README 登记（v68 规则 162、v70 规则 166–169）。
 
 1. **文本预算按 5.8 字/秒**：单章 ≤220 字（≈38s）、开场 ≤140 字（≈24s）。
    `mock_timeline.py` 后立刻跑 `check_visual_mix.py` + `check_text_gap.py`，不等渲染。
@@ -186,6 +192,9 @@ work/<创建日>_<slug>/
 | 带中文标签的对照图右侧标签被机位裁掉（v65） | `render.py preview <t>` + 裁边缘核对图；从原图放宽裁块，或在裁块左右补边（左 140px、右 300px 起，按横移幅度调整） | structure.md 0.8；rules.md 规则 157 |
 | 用户指出开场有事实错误 / 自造了原文没有的设定（v65） | 把开头第 1 拍与原文对应句逐句比对，删掉所有原文没有的目标/场景/数字，首拍压到 20–25 字后重新冻稿、重配该 chunk | structure.md 0.8「原文口径核对」；rules.md 规则 154 |
 | 用户说某句说法不对 / 原文没这个分组或角色（v68） | 先写/改 `facts.json`（新错词进 `forbidden`）→ `check_facts.py` → grep 这条表述的全部出口一次改完（口播/字幕/大字/KPI note/结构卡/钩子清单/五平台文案/README）→ 只重录受影响 chunk | workflow.md 阶段 0.5；rules.md 规则 162–163 |
+| 用户说「太低级 / 拿猎奇配置当卖点」（v70） | 回原文分辨类比与事实，把猎奇名词进 `facts.json` 的 `forbidden`，改述工程含义并重查结构卡/钩子清单/五平台文案 | rules.md 规则 166 |
+| 用户说「核心是什么都没说清 / 那个软件呢」（v70） | 开场前 25 秒点名具体软件与版本，`facts.json` 的 `must` 锁住产品名，正文用对照面板讲机制；改全出口后重录受影响 chunk | rules.md 规则 167 |
+| 用户说「最后怎么解决没讲 / 只讲了小修」（v70） | 把「止血」与「根治」分层写进结构卡、03 章与结尾判断；原文未写的根治方案须核实公开报道并以 `source_type: supplement` + README 登记 | rules.md 规则 168–169 |
 | 换词重配后首拍时长突然变长 / 切点连锁错位（v65） | 查 `audio/asr_times.json` 是否比 `timeline.json` 新；先 `align_asr2.py` 再 `build_audio_cont.py` → `check_cuts --fix` → `check_sync` | audio.md；rules.md 规则 155 |
 | Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
