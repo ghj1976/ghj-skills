@@ -6,12 +6,14 @@
 因为此前没有任何一道门禁看过「这个字在这里该读什么」。
 `重布` 不是词典里的标准词，VoxCPM2 按「重 + 名词」的默认读法念成 zhòng bù；
 同一章里「重做」「重建」「减重」都没事，只有这个两字缩写中招。
+2026-12-31 又实测到标准词「重写」（chóng xiě）被念成 zhòng xiě（y2k-103 项目 01_04 拍），
+说明「重 + 单字」哪怕成词也不安全，同样改写为「重新写」。
 
 改法不是调种子、也不是换音色：把 `重布` 写成原文本来就有的 `重新布线`
 （chóng xīn bù xiàn），读音唯一，字幕、大字和配音还能保持同一句话。
 只改 `*_raw.wav` 或标音符号都没用——VoxCPM2 不吃拼音标注，改文本才是正解。
 
-判据（只拦「重 + 布/铺/涂/贴/焊」这类未成词的缩写）：
+判据（拦「重 + 布/铺/涂/贴/焊/写」这类 TTS 实测读错的两字词）：
   · 口播 `text` 命中 → FAIL，并给出建议写法
   · 大字 `sub` 命中 → WARN（屏幕写「重布」、嘴里念「重新布线」，观众会以为读错）
   · 「重做 / 重建 / 重来 / 重启 / 重装 / 重录」「减重 / 超重 / 重心 / 重量」等
@@ -32,13 +34,14 @@ from skill_common import load_script, report
 BASE = Path(__file__).resolve().parent
 
 # 「重 + 单字」没成词的缩写：读 chóng 还是 zhòng 全靠猜，TTS 默认念 zhòng
-RISK = re.compile(r"重(?=[布铺涂贴焊])")
+RISK = re.compile(r"重(?=[布铺涂贴焊写])")
 SUGGEST = {
     "重布": "重新布线",
     "重铺": "重新铺",
     "重涂": "重新涂",
     "重贴": "重新贴",
     "重焊": "重新焊",
+    "重写": "重新写",
 }
 
 
@@ -56,8 +59,8 @@ def main():
             for m in RISK.finditer(s):
                 word = s[m.start():m.start() + 2]
                 fix = SUGGEST.get(word, "重新" + word[1])
-                msg = (f"{b['id']} {field}「{s}」里的「{word}」是未成词的多音字缩写，"
-                       f"TTS 会把「重」念成 zhòng（用户实测：重布→zhòng bù）。"
+                msg = (f"{b['id']} {field}「{s}」里的「{word}」是多音字词，"
+                       f"TTS 会把「重」念成 zhòng（实测：重布→zhòng bù、重写→zhòng xiě）。"
                        f"改成「{fix}」——读音唯一，不出错")
                 if bucket is fails:
                     bucket.append(msg)
@@ -65,7 +68,7 @@ def main():
                     bucket.append(msg + "（大字与口播对齐）")
 
     n = sum(len(b.get("text") or "") for b in beats)
-    print(f"读音门禁：{len(beats)} 拍 / {n} 字；扫描 重+布铺涂贴焊")
+    print(f"读音门禁：{len(beats)} 拍 / {n} 字；扫描 重+布铺涂贴焊写")
     return report(fails, warns, fail_fmt="FAIL（{f} 项）—— 先改文本再冻稿、重配受影响段",
                   pass_fmt="PASS —— 没有未成词的多音字缩写")
 

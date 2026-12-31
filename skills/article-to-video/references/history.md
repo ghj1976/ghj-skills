@@ -1401,3 +1401,17 @@ clean + `check_voice` / `check_voice_joint` / `check_voice_drift` 与 `voice_pla
 **返工实测**：改稿只影响 chunk_0 与 chunk_3，删旧 take 重配；新文本下 chunk_0 seed20 偏高到 263Hz，改跑 `regen_chunk2 --post --target 245 --stop-on-ok` 定 seed25（240.0Hz），chunk_3 seed20 偏低到 234.6Hz 触发 `chunk_3→chunk_4` +12.6Hz FAIL，按同一命令定 seed24（248.5Hz、漂移 1.4Hz）；clean 后 `check_voice` / `check_voice_joint` / `check_voice_drift --chunks` 全 PASS（段间极差 8.5Hz）。
 
 **边界**：`check_pron.py` 只覆盖一个已实测的字族（重+布铺涂贴焊）；其他多音字（长/行/着/调）仍靠 `qa-checklist.md` 试听人工抽查。
+
+## v72：多音字最小复现包 repro_polyphone.py（2026-12-31 「重写」→ zhòng xiě）
+
+**发生了什么**。v71 之后在另一条片（`work/2026-12-31_y2k-103`，「103岁被判3岁」01_04 拍 38.45–42.74s）又出现同族读出：「重写代价是天文数字…于是没人真重写」的「重写」被念成 zhòng xiě（正确 chóng xiě）。与前次「重布」一样，VoxCPM2 把「重 + 动词」按去声读了，换种子/换音色无用，只能改文本（重写→重新写）或修模型前端。
+
+**用户只要了一样东西**：能交给别人（模型方/工程同学）的最小复现脚本。`scripts/repro_polyphone.py` 的做法：
+- 只用 voxcpm + torch + soundfile + numpy，复刻成片参数：模型 `openbmb/VoxCPM2`、参考音 q1（`build_prompt_cache(prompt_text, prompt_wav, reference_wav)`）、`cfg=2.0`、`steps=10`、48kHz 单声道、seed 20/21/22；
+- 默认词表 = 目标词（重写 / 重写一遍）+ 同调对照（重新 / 重新写一遍 / 重做）+ 异调对照（重要）+ 同族（重布 / 重新布线），每个「短语×种子」一个 wav，再按种子拼一条 `compare_seed*.wav`（句间 0.4s 静音）；
+- 写 `manifest.json` 记录 Python/torch/voxcpm 版本、GPU、模型、参考音、参数、文件清单；`--no-ref` 可验证是否与参考音无关（报 upstream 时区分「参考音导致」还是「模型本身」）；
+- 参考音随包（`voices/q1/`，约 630KB），脚本自动在当前目录/脚本目录找 `voices/<voice>`，整个目录拷走即可跑。
+
+**已验证**：本机 Python 3.13.15 / torch 2.11.0+cu128 / voxcpm 2.0.3 / RTX 5080 Laptop，一次默认运行 90s 出 24 个单句 + 3 条对照（11.8–12.7s）+ manifest。听感判断方法写在脚本 docstring 和 README（「重写」像「重要」= 复现成功，像「重新」= 正常）。
+
+**边界**：复现包只产出音频、不自动判调（未见可靠的离线拼音/声调判别器；librosa f0 在 1 秒短句上分段不可靠）。有没有读错最终靠人耳对照，对照词就是为此准备的。

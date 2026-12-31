@@ -197,7 +197,7 @@ work/<创建日>_<slug>/
 | 用户说「太低级 / 拿猎奇配置当卖点」（v70） | 回原文分辨类比与事实，把猎奇名词进 `facts.json` 的 `forbidden`，改述工程含义并重查结构卡/钩子清单/五平台文案 | rules.md 规则 166 |
 | 用户说「核心是什么都没说清 / 那个软件呢」（v70） | 开场前 25 秒点名具体软件与版本，`facts.json` 的 `must` 锁住产品名，正文用对照面板讲机制；改全出口后重录受影响 chunk | rules.md 规则 167 |
 | 用户说「最后怎么解决没讲 / 只讲了小修」（v70） | 把「止血」与「根治」分层写进结构卡、03 章与结尾判断；原文未写的根治方案须核实公开报道并以 `source_type: supplement` + README 登记 | rules.md 规则 168–169 |
-| 用户说某个字读错音 / 多音字念错（如 重布→zhòng bù，v71） | 改写成原文已有的无歧义完整词（重布→重新布线），`check_pron.py` 过一遍，同步 `sub`/结构卡/钩子清单/文案/README，只重配受影响 chunk 后复跑音色三关 | rules.md 规则 170 |
+| 用户说某个字读错音 / 多音字念错（如 重布→zhòng bù，v71；重写→zhòng xiě，v72） | 改写成原文已有的无歧义完整词（重布→重新布线、重写→重新写），`check_pron.py` 过一遍，同步 `sub`/结构卡/钩子清单/文案/README，只重配受影响 chunk 后复跑音色三关；要报给模型方就交 `scripts/repro_polyphone.py` 生成的最小复现包 | rules.md 规则 170 |
 | 换词重配后首拍时长突然变长 / 切点连锁错位（v65） | 查 `audio/asr_times.json` 是否比 `timeline.json` 新；先 `align_asr2.py` 再 `build_audio_cont.py` → `check_cuts --fix` → `check_sync` | audio.md；rules.md 规则 155 |
 | Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
