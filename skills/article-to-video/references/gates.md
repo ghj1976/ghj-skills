@@ -48,6 +48,7 @@ v40 实测：首轮渲染前 `check_voice_drift` PASS，修完切点后同一份
 | pre | `check_structure.py` | 承诺条数=章数；单章 ≤40s/≤8 拍；`groups` 装得下每章；handoff 覆盖率 ≥60%；章末问题不在下一章首拍重复（v42） | 说三件讲七件（v11/v14/v16/v18）；复读机（v42） |
 | pre | `check_flow.py` | 开场 >20s WARN / >26s FAIL（v42）；面板版式 extras 不得为空（v42） | 开场 25 秒划走；空白 KPI/面板 |
 | pre | `check_plain.py` | 行话 0 / 数字 ≤6 / 英文 ≤4 / 正文 ≤3 章 / 外来典故必须交底（v44） | 太深奥看不懂（v35）；梗不响（v44） |
+| pre | `check_pron.py` | 口播 `text` 不得出现 `重+布/铺/涂/贴/焊` 这类未成词多音字缩写（FAIL，并给「重新布线」式改法）；`sub` 命中 WARN（v71） | 重布读成 zhòng bù（v71 用户反馈） |
 | pre | `check_pauses.py --no-audio` | 相邻分句不同头（<4 字相同） | 声音像叠在一起（v20） |
 | tts | `check_voice.py` | 整段 f0 在参考 ±8%；段间 ≤18Hz；MFCC ≥0.985；**段间 cps 偏离全片中位 >12% WARN / >18% FAIL**（v43） | 音色漂移（v34 改整段口径）；某段整体快/慢一档（v43） |
 | tts | `check_voice_joint.py` | 相邻段 f0 差 ≤10Hz；交界 2.5s 余弦 ≥0.95（2.5s 低但 6s ≥0.975 只 WARN）；atempo ≥0.80 | 拼接处换人（v27）；2.5s 内容边界误报（v39） |

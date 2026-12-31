@@ -50,6 +50,8 @@ PHASES = [
         ("check_hooks.py", []),
         ("check_flow.py", []),
         ("check_plain.py", []),
+        # v71：多音字缩略词（重布→zhòng bù）读错，改写成无歧义说法再配音
+        ("check_pron.py", []),
         ("check_pauses.py", ["--no-audio"]),
         ("check_title.py", ["--file", "out/发布文案.md"]),
     ]),

@@ -74,6 +74,8 @@ ASR 词级对齐字幕、文章配图 + 原片 B-roll、手机优先的动态版
 
 23. **外部补充事实显式登记，不伪造原文引文（v70）**：原文没写、但经公开报道核实且用户要求呈现的关键事实，在 `facts.json` 标 `source_type: "supplement"` + `citation`，并在 `README.md` 口径边界逐字登记出处；`check_facts.py` 对普通 claim 仍按原文逐字校验，对 supplement 校验 README 登记（规则 169）。
 
+24. **多音字缩略词一律写成无歧义完整词（v71）**：口播里不许出现「重布」这类未成词的两字缩写（TTS 念 zhòng bù），写成原文已有的「重新布线」（chóng xīn bù xiàn）；`check_pron.py` 已在 `pre` 阶段拦截 `重+布/铺/涂/贴/焊`，`sub` 同步改齐，改完只重配受影响 chunk 并复跑音色三关（规则 170）。
+
 ## 开工
 
 ```bash
@@ -195,6 +197,7 @@ work/<创建日>_<slug>/
 | 用户说「太低级 / 拿猎奇配置当卖点」（v70） | 回原文分辨类比与事实，把猎奇名词进 `facts.json` 的 `forbidden`，改述工程含义并重查结构卡/钩子清单/五平台文案 | rules.md 规则 166 |
 | 用户说「核心是什么都没说清 / 那个软件呢」（v70） | 开场前 25 秒点名具体软件与版本，`facts.json` 的 `must` 锁住产品名，正文用对照面板讲机制；改全出口后重录受影响 chunk | rules.md 规则 167 |
 | 用户说「最后怎么解决没讲 / 只讲了小修」（v70） | 把「止血」与「根治」分层写进结构卡、03 章与结尾判断；原文未写的根治方案须核实公开报道并以 `source_type: supplement` + README 登记 | rules.md 规则 168–169 |
+| 用户说某个字读错音 / 多音字念错（如 重布→zhòng bù，v71） | 改写成原文已有的无歧义完整词（重布→重新布线），`check_pron.py` 过一遍，同步 `sub`/结构卡/钩子清单/文案/README，只重配受影响 chunk 后复跑音色三关 | rules.md 规则 170 |
 | 换词重配后首拍时长突然变长 / 切点连锁错位（v65） | 查 `audio/asr_times.json` 是否比 `timeline.json` 新；先 `align_asr2.py` 再 `build_audio_cont.py` → `check_cuts --fix` → `check_sync` | audio.md；rules.md 规则 155 |
 | Vox（q1）段间音高差 20Hz+，补种越补越乱（v62） | 先统一 `TEMPO` → `clean_audio` 后三关定位偏离段 → `regen_chunk2 --chunks ... --post --target ... --stop-on-pass` 只补这几段 → 最后 `pitch_tune` | audio.md「v62」；规则 151 |
 | 声音像叠在一起 / 中途换了个人 | `check_pauses.py` / `check_voice_joint.py` | audio.md |
@@ -231,11 +234,11 @@ work/<创建日>_<slug>/
 | [audio.md](references/audio.md) | 阶段 2–4 | 配音、音色、对齐、切点、句读 |
 | [visual.md](references/visual.md) | 阶段 5、开场 | 开场、版式、配图、B-roll、动作镜头、渲染 |
 | [gates.md](references/gates.md) | 每个门禁、交付前 | 门禁矩阵、交付清单、完成标准 |
-| [rules.md](references/rules.md) | 随时 | 硬性规则 1–164（编号是接口，只增不改） |
+| [rules.md](references/rules.md) | 随时 | 硬性规则 1–170（编号是接口，只增不改） |
 | [scripts.md](references/scripts.md) | 找工具 | 40+ 个脚本逐个说明 |
 | [pitfalls.md](references/pitfalls.md) | 想知道"为什么" | 90+ 条踩坑的实测数据与推导 |
 | [troubleshooting.md](references/troubleshooting.md) | 出问题 | 症状 → 原因 → 修法 |
-| [history.md](references/history.md) | 追溯判据来源 | v1–v64 每一轮被否的原因 |
+| [history.md](references/history.md) | 追溯判据来源 | v1–v71 每一轮被否的原因 |
 | [qa-checklist.md](references/qa-checklist.md) | 人工抽查 | 门禁管不到的那几项 |
 | [environment.md](references/environment.md) | 换机器 | Windows/WSL、ffmpeg、VoxCPM2 |
 

@@ -1385,3 +1385,19 @@ clean + `check_voice` / `check_voice_joint` / `check_voice_drift` 与 `voice_pla
 4. 本项目重做：开场第 2 拍点名「达索的 CATIA，第四版和第五版打架」，三件事改为「版本怎么打架 / 小修为何没用 / 怎么根治」，03 章拆出「止血（手工重布）」与「根治（统一升级 CATIA 第五版、重做设计数据）」，`facts.json` 收进 `淋浴/水疗/赌场` 禁用词与 supplement 条目，五平台文案、封面、片尾、结构卡、钩子清单一次改全。
 
 **边界**：`check_facts.py` 对 supplement 只校验「出处已登记」，不判断报道真伪；核心机制与根治是否讲透最终仍需 `qa-checklist.md` 人工抽查（规则 166–169 的共同边界）。
+
+## v71：多音字缩略词改写（2026-12-31 空客A380「重布」→「重新布线」）
+
+**发生了什么**。成片 19 项门禁全 PASS 交付后，用户只留一句「读音里重布（chongbu）读成了 zhongbu，这个是多音字」。
+`重布` 不是词典标准词，VoxCPM2 按「重 + 名词」默认读法念成 zhòng bù；同片的「重做 / 重建 / 减重」都没事，只有这个两字缩写中招。
+
+**为什么门禁没拦住**。此前没有一道门禁看过「这个字在这里该读什么」；`check_plain` 管行话、`check_facts` 管事实，都只管字面对不对。
+
+**修法（规则 170）**
+1. `rules.md` 新增 170：口播禁止「重布」这类未成词的多音字缩写，改写为原文已有的完整词「重新布线」；VoxCPM2 不吃拼音标注，调种子/换音色都救不了，改文本才唯一。
+2. 新增 `scripts/check_pron.py`（挂 `check_all.py` 的 `pre` 阶段）：`text` 命中 `重+布/铺/涂/贴/焊` → FAIL 并给建议写法；`sub` 命中 → WARN；`重做/重建/重来/重启/重装`、`减重/超重/重心` 有固定读法，不拦。
+3. `SKILL.md` 铁律 24 与症状表一行；本项目 `facts.json` 把 `重布` 写进 `forbidden`、`must` 锁 `重新布线`，`text/sub/结构卡/钩子清单/发布文案/README` 一次改齐。
+
+**返工实测**：改稿只影响 chunk_0 与 chunk_3，删旧 take 重配；新文本下 chunk_0 seed20 偏高到 263Hz，改跑 `regen_chunk2 --post --target 245 --stop-on-ok` 定 seed25（240.0Hz），chunk_3 seed20 偏低到 234.6Hz 触发 `chunk_3→chunk_4` +12.6Hz FAIL，按同一命令定 seed24（248.5Hz、漂移 1.4Hz）；clean 后 `check_voice` / `check_voice_joint` / `check_voice_drift --chunks` 全 PASS（段间极差 8.5Hz）。
+
+**边界**：`check_pron.py` 只覆盖一个已实测的字族（重+布铺涂贴焊）；其他多音字（长/行/着/调）仍靠 `qa-checklist.md` 试听人工抽查。
